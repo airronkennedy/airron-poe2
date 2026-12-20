@@ -1,0 +1,135 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using AirronExile.Core.Models;
+
+namespace AirronExile.Core.Services;
+
+public sealed class AddonSyncService
+{
+    public const string RepoOwner = "airronkennedy";
+    public const string RepoName = "airron-poe2";
+    public const string ManifestUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/addons-latest/manifest.json";
+    public const string LatestReleaseApiUrl = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
+    public const string NeverSinkSemiStrictUrl = "https://raw.githubusercontent.com/NeverSinkDev/NeverSink-PoE2litefilter/main/NeverSink's%20filter%202%20-%202-SEMI-STRICT.filter";
+    public const string NeverSinkFileName = "NeverSink_PoE2_SemiStrict.filter";
+
+    private readonly HttpClient _http;
+
+    public AddonSyncService(HttpClient? httpClient = null)
+    {
+        _http = httpClient ?? PoeNinjaEconomyClient.CreateDefaultHttpClient();
+    }
+
+    public async Task<AddonManifest> FetchManifestAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var resp = await _http.GetAsync(ManifestUrl, ct);
+            resp.EnsureSuccessStatusCode();
+            string json = await resp.Content.ReadAsStringAsync(ct);
+            var parsed = JsonSerializer.Deserialize(json, AirronExileJsonContext.Default.AddonManifest);
+            if (parsed != null && parsed.Addons.Count > 0)
+            {
+                return parsed;
+            }
+        }
+        catch
+        {
+            // Fall back to default built-in manifest
+        }
+
+        return CreateDefaultManifest();
+    }
+
+    public async Task<(bool UpdateAvailable, string LatestTag, string DownloadUrl)> CheckAppUpdateAsync(
+        string currentVersion,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            using var resp = await _http.GetAsync(LatestReleaseApiUrl, ct);
+            if (!resp.IsSuccessStatusCode) return (false, currentVersion, string.Empty);
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var root = doc.RootElement;
+
+            string tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
+            string htmlUrl = root.TryGetProperty("html_url", out var h) ? h.GetString() ?? "" : "";
+            if (string.IsNullOrWhiteSpace(tag)) return (false, currentVersion, htmlUrl);
+
+            string cleanLatest = tag.TrimStart('v', 'V');
+            string cleanCurrent = currentVersion.TrimStart('v', 'V');
+
+            if (Version.TryParse(cleanLatest, out var latestVer) &&
+                Version.TryParse(cleanCurrent, out var curVer) &&
+                latestVer > curVer)
+            {
+                return (true, tag, htmlUrl);
+            }
+
+            return (false, tag, htmlUrl);
+        }
+        catch
+        {
+            return (false, currentVersion, string.Empty);
+        }
+    }
+
+    public async Task<string> SyncNeverSinkFilterAsync(string filterDirectory, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(filterDirectory);
+        string destPath = Path.Combine(filterDirectory, NeverSinkFileName);
+        string content = await _http.GetStringAsync(NeverSinkSemiStrictUrl, ct);
+        await File.WriteAllTextAsync(destPath, content, ct);
+        return destPath;
+    }
+
+    public static string ComputeSha256(string filePath)
+    {
+        using var sha = SHA256.Create();
+        using var stream = File.OpenRead(filePath);
+        byte[] hash = sha.ComputeHash(stream);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    public static AddonManifest CreateDefaultManifest() => new()
+    {
+        SchemaVersion = 1,
+        UpdatedAt = DateTimeOffset.UtcNow.ToString("O"),
+        Addons =
+        [
+            new AddonEntry
+            {
+                Id = "airronexile-highvalue-filter",
+                Name = "AirronExile High-Value Loot Filter",
+                Description = "Generates a live-economy PoE2 .filter highlighting Jackpot, High-Value, Valuable, and Sellable drops.",
+                Version = "1.0.0",
+                Kind = "builtin",
+                FileName = LootFilterGenerator.DefaultFilterFileName,
+                DownloadUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/addons-latest/{LootFilterGenerator.DefaultFilterFileName}",
+                TosSafeNote = "Standard GGG .filter file in Documents/My Games/Path of Exile 2"
+            },
+            new AddonEntry
+            {
+                Id = "airronexile-price-overlay",
+                Name = "AirronExile Price-Check Overlay",
+                Description = "Press Ctrl+D over any item in PoE2 to see live Divine/Exalted prices, rare mod highlights, and one-click Trade2 search.",
+                Version = "1.0.0",
+                Kind = "builtin",
+                TosSafeNote = "External clipboard-only overlay (no memory reading or DLL injection)"
+            },
+            new AddonEntry
+            {
+                Id = "neversink-poe2-filter",
+                Name = "NeverSink PoE2 Filter Sync",
+                Description = "One-click download of NeverSink's official PoE2 Semi-Strict filter directly into your PoE2 filter folder.",
+                Version = "latest",
+                Kind = "filter",
+                FileName = NeverSinkFileName,
+                DownloadUrl = NeverSinkSemiStrictUrl,
+                TosSafeNote = "Official NeverSink-PoE2litefilter .filter file"
+            }
+        ]
+    };
+}

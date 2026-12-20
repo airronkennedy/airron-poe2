@@ -1,0 +1,114 @@
+name: Build and Release AirronExile
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run Core unit tests
+        shell: pwsh
+        run: |
+          dotnet test tests/AirronExile.Tests/AirronExile.Tests.csproj -c Release --verbosity normal
+
+      - name: Read app version
+        id: ver
+        shell: pwsh
+        run: |
+          [xml]$csproj = Get-Content src/AirronExile/AirronExile.csproj
+          $version = $csproj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $tag = "v$version"
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Host "AirronExile version: $version (tag: $tag)"
+
+      - name: Publish self-contained AirronExile.exe
+        shell: pwsh
+        run: |
+          dotnet publish src/AirronExile/AirronExile.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o publish
+
+          if (-not (Test-Path "publish/AirronExile.exe")) {
+            throw "publish/AirronExile.exe was not generated."
+          }
+
+          $hash = (Get-FileHash -Algorithm SHA256 "publish/AirronExile.exe").Hash.ToLowerInvariant()
+          "$hash  AirronExile.exe" | Set-Content -Encoding ascii "publish/AirronExile.exe.sha256"
+          Write-Host "Built AirronExile.exe sha256=$hash"
+
+      - name: Generate default addons-latest assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "addons-out" | Out-Null
+          $proc = Start-Process -FilePath "publish/AirronExile.exe" -ArgumentList "--export-addons", "addons-out" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "AirronExile.exe --export-addons exited with code $($proc.ExitCode)"
+          }
+          if (-not (Test-Path "addons-out/manifest.json") -or -not (Test-Path "addons-out/AirronExile_HighValue.filter")) {
+            throw "Expected addons-out/manifest.json and addons-out/AirronExile_HighValue.filter were not generated."
+          }
+          Get-ChildItem addons-out | Format-Table Name, Length
+
+      - name: Publish rolling addons-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release view addons-latest *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create addons-latest `
+              --title "AirronExile Addons (Latest)" `
+              --notes "Rolling manifest and default live-economy PoE2 high-value loot filter synced by AirronExile.exe." `
+              --prerelease `
+              addons-out/manifest.json `
+              addons-out/AirronExile_HighValue.filter
+          } else {
+            gh release upload addons-latest `
+              addons-out/manifest.json `
+              addons-out/AirronExile_HighValue.filter `
+              --clobber
+          }
+
+      - name: Publish versioned AirronExile release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $title = "AirronExile $tag"
+          $notes = "Windows self-contained Path of Exile 2 Mod Manager, High-Value Loot Filter Generator, and Ctrl+D Price-Check Overlay. 100% GGG ToS-safe."
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag `
+              --title $title `
+              --notes $notes `
+              --latest `
+              publish/AirronExile.exe `
+              publish/AirronExile.exe.sha256
+          } else {
+            gh release upload $tag `
+              publish/AirronExile.exe `
+              publish/AirronExile.exe.sha256 `
+              --clobber
+          }
