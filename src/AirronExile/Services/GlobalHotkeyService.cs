@@ -9,6 +9,7 @@ namespace AirronExile.Services;
 public sealed class GlobalHotkeyService : IDisposable
 {
     private const int WmHotkey = 0x0312;
+    private const int WmClipboardUpdate = 0x031D;
     private const int HotkeyId = 0xAE01;
 
     private const uint ModAlt = 0x0001;
@@ -17,6 +18,7 @@ public sealed class GlobalHotkeyService : IDisposable
     private const uint ModNoRepeat = 0x4000;
 
     private const byte VkControl = 0x11;
+    private const byte VkMenu = 0x12;
     private const byte VkC = 0x43;
     private const uint KeyeventfKeyup = 0x0002;
 
@@ -26,8 +28,17 @@ public sealed class GlobalHotkeyService : IDisposable
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+
     [DllImport("user32.dll")]
     private static extern uint GetClipboardSequenceNumber();
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
 
     [DllImport("user32.dll")]
     private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
@@ -45,7 +56,15 @@ public sealed class GlobalHotkeyService : IDisposable
     private HwndSource? _source;
     private IntPtr _hwnd;
     private bool _isRegistered;
-    private bool _isProcessing;
+    private bool _clipboardListenerActive;
+    private bool _isProcessingHotkey;
+    private byte _registeredTriggerVk = 0x44; // D
+    private DateTime _suppressClipboardUntilUtc = DateTime.MinValue;
+    private string _lastParsedRaw = string.Empty;
+    private DateTime _lastParsedAtUtc = DateTime.MinValue;
+
+    public bool AutoClipboardEnabled { get; set; } = true;
+    public bool OverlayEnabled { get; set; } = true;
 
     public event Action<ParsedPoe2Item, System.Windows.Point>? ItemCaptured;
     public event Action<string>? StatusMessage;
@@ -55,6 +74,16 @@ public sealed class GlobalHotkeyService : IDisposable
         _hwnd = new WindowInteropHelper(window).EnsureHandle();
         _source = HwndSource.FromHwnd(_hwnd);
         _source?.AddHook(WndProc);
+
+        if (_hwnd != IntPtr.Zero && !_clipboardListenerActive)
+        {
+            _clipboardListenerActive = AddClipboardFormatListener(_hwnd);
+        }
+    }
+
+    public void SuppressClipboardBriefly(int milliseconds = 500)
+    {
+        _suppressClipboardUntilUtc = DateTime.UtcNow.AddMilliseconds(milliseconds);
     }
 
     public bool Register(string modifiersText, string keyText)
@@ -62,17 +91,25 @@ public sealed class GlobalHotkeyService : IDisposable
         Unregister();
         if (_hwnd == IntPtr.Zero) return false;
 
+        if (string.IsNullOrWhiteSpace(keyText) ||
+            keyText.Equals("None", StringComparison.OrdinalIgnoreCase) ||
+            modifiersText.Equals("None", StringComparison.OrdinalIgnoreCase))
+        {
+            return true; // Ctrl+C auto-clipboard only mode
+        }
+
         uint mods = ParseModifiers(modifiersText) | ModNoRepeat;
         if (!Enum.TryParse<Key>(keyText, true, out var key))
         {
             key = Key.D;
         }
         uint vk = (uint)KeyInterop.VirtualKeyFromKey(key);
+        _registeredTriggerVk = (byte)(vk & 0xFF);
 
         _isRegistered = RegisterHotKey(_hwnd, HotkeyId, mods, vk);
         if (!_isRegistered)
         {
-            StatusMessage?.Invoke($"Could not register global hotkey {modifiersText}+{keyText} (may be in use by another app).");
+            StatusMessage?.Invoke($"Could not register global hotkey {modifiersText}+{keyText} (may be in use). Ctrl+C auto-clipboard still works.");
         }
         return _isRegistered;
     }
@@ -91,15 +128,53 @@ public sealed class GlobalHotkeyService : IDisposable
         if (msg == WmHotkey && wParam.ToInt32() == HotkeyId)
         {
             handled = true;
-            _ = HandleHotkeyAsync();
+            if (OverlayEnabled)
+            {
+                _ = HandleHotkeyAsync();
+            }
+        }
+        else if (msg == WmClipboardUpdate)
+        {
+            if (OverlayEnabled && AutoClipboardEnabled && !_isProcessingHotkey && DateTime.UtcNow >= _suppressClipboardUntilUtc)
+            {
+                _ = HandlePassiveClipboardUpdateAsync();
+            }
         }
         return IntPtr.Zero;
     }
 
+    private async Task HandlePassiveClipboardUpdateAsync()
+    {
+        try
+        {
+            await Task.Delay(25);
+            string? clipText = await ReadClipboardTextSafeAsync();
+            if (string.IsNullOrWhiteSpace(clipText)) return;
+
+            // Deduplicate rapid double WM_CLIPBOARDUPDATE events
+            if (clipText == _lastParsedRaw && (DateTime.UtcNow - _lastParsedAtUtc).TotalMilliseconds < 350)
+            {
+                return;
+            }
+
+            if (Poe2ItemParser.TryParse(clipText, out var parsed))
+            {
+                _lastParsedRaw = clipText;
+                _lastParsedAtUtc = DateTime.UtcNow;
+                GetCursorPos(out var pt);
+                ItemCaptured?.Invoke(parsed, new System.Windows.Point(pt.X, pt.Y));
+            }
+        }
+        catch
+        {
+            // Clipboard busy or non-text content
+        }
+    }
+
     private async Task HandleHotkeyAsync()
     {
-        if (_isProcessing) return;
-        _isProcessing = true;
+        if (_isProcessingHotkey) return;
+        _isProcessingHotkey = true;
 
         try
         {
@@ -108,44 +183,49 @@ public sealed class GlobalHotkeyService : IDisposable
 
             uint beforeSeq = GetClipboardSequenceNumber();
 
-            // Send single GGG-permitted Ctrl+C to copy hovered item text
-            await Task.Delay(30);
-            keybd_event(VkControl, 0, 0, UIntPtr.Zero);
-            keybd_event(VkC, 0, 0, UIntPtr.Zero);
-            await Task.Delay(15);
-            keybd_event(VkC, 0, KeyeventfKeyup, UIntPtr.Zero);
-            keybd_event(VkControl, 0, KeyeventfKeyup, UIntPtr.Zero);
+            // Cleanly release the trigger key (e.g. D or F2) and Alt if held so Ctrl+C never collides
+            keybd_event(_registeredTriggerVk, 0, KeyeventfKeyup, UIntPtr.Zero);
+            if ((GetAsyncKeyState(VkMenu) & 0x8000) != 0)
+            {
+                keybd_event(VkMenu, 0, KeyeventfKeyup, UIntPtr.Zero);
+            }
+            await Task.Delay(45);
 
-            // Wait up to 220ms for PoE2 to populate the clipboard
-            for (int i = 0; i < 11; i++)
+            // Send single GGG-permitted Ctrl+C to copy hovered item text
+            bool ctrlAlreadyDown = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
+            if (!ctrlAlreadyDown)
+            {
+                keybd_event(VkControl, 0, 0, UIntPtr.Zero);
+                await Task.Delay(10);
+            }
+
+            keybd_event(VkC, 0, 0, UIntPtr.Zero);
+            await Task.Delay(18);
+            keybd_event(VkC, 0, KeyeventfKeyup, UIntPtr.Zero);
+
+            if (!ctrlAlreadyDown)
+            {
+                await Task.Delay(10);
+                keybd_event(VkControl, 0, KeyeventfKeyup, UIntPtr.Zero);
+            }
+
+            // Wait up to 240ms for PoE2 to populate the clipboard
+            for (int i = 0; i < 12; i++)
             {
                 await Task.Delay(20);
                 if (GetClipboardSequenceNumber() != beforeSeq) break;
             }
 
-            string? clipText = null;
-            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
-            {
-                try
-                {
-                    if (System.Windows.Clipboard.ContainsText())
-                    {
-                        clipText = System.Windows.Clipboard.GetText();
-                    }
-                }
-                catch
-                {
-                    // Clipboard busy
-                }
-            });
-
+            string? clipText = await ReadClipboardTextSafeAsync();
             if (Poe2ItemParser.TryParse(clipText, out var parsed))
             {
+                _lastParsedRaw = clipText ?? string.Empty;
+                _lastParsedAtUtc = DateTime.UtcNow;
                 ItemCaptured?.Invoke(parsed, cursorPoint);
             }
             else
             {
-                StatusMessage?.Invoke("Hotkey pressed, but clipboard did not contain a Path of Exile 2 item.");
+                StatusMessage?.Invoke("Hotkey pressed, but no PoE2 item was hovered. Tip: Hover an item and press Ctrl+C.");
             }
         }
         catch (Exception ex)
@@ -154,8 +234,32 @@ public sealed class GlobalHotkeyService : IDisposable
         }
         finally
         {
-            _isProcessing = false;
+            _isProcessingHotkey = false;
         }
+    }
+
+    private static async Task<string?> ReadClipboardTextSafeAsync()
+    {
+        string? clipText = null;
+        await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    if (System.Windows.Clipboard.ContainsText())
+                    {
+                        clipText = System.Windows.Clipboard.GetText();
+                    }
+                    break;
+                }
+                catch
+                {
+                    Thread.Sleep(15);
+                }
+            }
+        });
+        return clipText;
     }
 
     private static uint ParseModifiers(string text)
@@ -170,12 +274,17 @@ public sealed class GlobalHotkeyService : IDisposable
             else if (part.Equals("Shift", StringComparison.OrdinalIgnoreCase))
                 mods |= ModShift;
         }
-        return mods == 0 ? ModControl : mods;
+        return mods;
     }
 
     public void Dispose()
     {
         Unregister();
+        if (_clipboardListenerActive && _hwnd != IntPtr.Zero)
+        {
+            RemoveClipboardFormatListener(_hwnd);
+            _clipboardListenerActive = false;
+        }
         _source?.RemoveHook(WndProc);
     }
 }

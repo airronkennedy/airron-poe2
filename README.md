@@ -1,6 +1,6 @@
 # AirronExile
 
-A Windows single-file Path of Exile 2 Mod/Addon Manager, Live-Economy High-Value Loot Filter Generator, and Hotkey Price-Check Overlay.
+A Windows single-file Path of Exile 2 Mod/Addon Manager, Live-Economy High-Value Loot Filter Generator, Non-Activating Price-Check Overlay, and Exalted-Making Toolkit.
 
 ## GGG Terms of Service Safety
 
@@ -9,18 +9,20 @@ AirronExile is built to stay strictly within Grinding Gear Games' rules:
 - No DLL injection or client patching
 - No multi-action macros or automation
 - Uses standard GGG `.filter` files in `%USERPROFILE%\Documents\My Games\Path of Exile 2\`
-- Uses a standard single `Ctrl+C` clipboard read when you press your price-check hotkey (`Ctrl+D`), identical to Awakened PoE Trade / Exiled Exchange 2 / Sidekick
+- Uses passive clipboard watching (`Ctrl+C`) or a single `Ctrl+C` clipboard read on hotkey press (`Ctrl+D` / `F2` / `Alt+D`), rendered in a Win32 `WS_EX_NOACTIVATE` overlay that never steals focus from Path of Exile 2.
 
-## Features
-
-- **Mods & Addons Hub:** Auto-syncs managed ToS-safe addons from `addons-latest/manifest.json`, includes one-click NeverSink PoE2 filter sync, and lets you import custom `.filter` files or launch external ToS-safe tools from one place.
-- **High-Value Loot Filter:** Pulls live Path of Exile 2 prices from `poe.ninja` across Currencies, Fragments, Runes, Soul Cores, Essences, Omens, Delirium, Breach, Expedition, Uncut Gems, Lineage Support Gems, and Idols. Highlights drops across four configurable value tiers (**Jackpot**, **High Value**, **Valuable**, **Worth Selling**) with distinct beams, minimap icons, and alert sounds.
-- **Live Price-Check Overlay (`Ctrl+D`):** Hover any item in Path of Exile 2 (Windowed Fullscreen) and press `Ctrl+D` to see its live Divine and Exalted market price, sell-tier badge, rare mod highlights (high Life/ES, Tri-Res, Movement Speed, +Skill Levels, Spirit, High DPS), and a one-click button to open the official PoE2 Trade2 search.
-
-## Quick Start
+## Quick Start (v1.1.0)
 
 1. Download `AirronExile.exe` from the [Latest Release](https://github.com/airronkennedy/airron-poe2/releases/latest).
-2. Run `AirronExile.exe` — it automatically fetches the active PoE2 league and live economy prices.
-3. Open the **High-Value Loot Filter** tab and click **Build & Install Filter**.
-4. In Path of Exile 2, open **Options -> Game -> Item Filter**, pick `AirronExile_HighValue`, and click **Reload**.
-5. Set Path of Exile 2 to **Windowed Fullscreen**, hover any item, and press **`Ctrl+D`** to price check it.
+2. Run `AirronExile.exe` and click **1-Click Setup (Sync Prices + Install Filter + Start Overlay)** at the top.
+3. In Path of Exile 2:
+   - Open **Options -> Graphics** and set Display Mode to **Windowed Fullscreen**.
+   - Open **Options -> Game -> Item Filter**, pick `AirronExile_HighValue`, and click **Reload**.
+4. Hover any item in-game and press **`Ctrl+C`** (recommended, zero key conflict) or **`Ctrl+D`** to view its live price, click **Copy ~b/o ...** for fast selling, or open Trade2 search.
+
+## What's New in v1.1.0
+
+- **Fixed PoE2 Focus / Minimize Issue:** Overlay now uses `ShowActivated="False"`, `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, `ShowWindow(SW_SHOWNOACTIVATE)`, and `WM_MOUSEACTIVATE -> MA_NOACTIVATE` so it never steals focus or minimizes PoE2.
+- **Auto-Clipboard Mode (`Ctrl+C`):** Passively listens to clipboard updates via `AddClipboardFormatListener` so pressing PoE2's built-in `Ctrl+C` immediately pops up the price card beside your cursor.
+- **1-Click Setup + Visual Filter Color Key:** Sync prices, install the loot filter, and start the overlay in one click, with an in-app color key showing every drop tier.
+- **Fast Sell `~b/o` Copy + Rare Sell Advisor + Make Exalted Tab:** Instant ~92% fast-sell stash notes, Rare item sell advice (`PRICE CHECK ON TRADE2`, `LIST IN DUMP TAB`, `LIKELY VENDOR`), Live High-Value Drop Watchlist with 7d trends, Instant Currency Converter, and Session Loot & Sell Log.

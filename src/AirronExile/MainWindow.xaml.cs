@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private EconomySnapshot _economy = PoeNinjaEconomyClient.CreateFallbackSnapshot("Conquerors of Wraeclast");
     private List<LeagueInfo> _leagues = PoeNinjaEconomyClient.GetDefaultLeagues();
     private readonly ObservableCollection<CustomAddonRecord> _customAddons = new();
+    private readonly ObservableCollection<SessionLootEntry> _sessionLog = new();
 
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private bool _isRealExit;
@@ -33,11 +34,13 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         CustomAddonsListBox.ItemsSource = _customAddons;
+        SessionLogDataGrid.ItemsSource = _sessionLog;
+        _overlayWindow.BuyoutCopied += OverlayWindow_BuyoutCopied;
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
+        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.0";
         VersionBadgeText.Text = $"v{ver}";
 
         _settings = GameLauncherService.LoadSettings();
@@ -50,15 +53,13 @@ public partial class MainWindow : Window
         _hotkeyService.StatusMessage += msg => Dispatcher.Invoke(() => SetStatus(msg));
         ApplyHotkeyRegistration();
 
-        // Load cached economy first for instant UI responsiveness
         var cached = GameLauncherService.LoadCachedEconomy();
         if (cached != null && cached.Items.Count > 0)
         {
             _economy = cached;
-            RefreshEconomyGrid();
+            RefreshEconomyViews();
         }
 
-        // Kick off live syncs in parallel
         await Task.WhenAll(
             LoadLeaguesAndEconomyAsync(),
             CheckForAppUpdateAsync(ver),
@@ -76,14 +77,15 @@ public partial class MainWindow : Window
         WorthSellingExTextBox.Text = _settings.Thresholds.WorthSellingExalted.ToString(CultureInfo.InvariantCulture);
 
         OverlayEnabledCheckBox.IsChecked = _settings.OverlayEnabled;
+        AutoClipboardCheckBox.IsChecked = _settings.AutoClipboardWatch;
         MinimizeToTrayCheckBox.IsChecked = _settings.MinimizeToTray;
         SelectComboBoxByText(HotkeyModifierComboBox, _settings.HotkeyModifiers);
         SelectComboBoxByText(HotkeyKeyComboBox, _settings.HotkeyKey);
+        SelectAutoHideComboBox(_settings.OverlayAutoHideSeconds);
 
         AddonFilterCheckBox.IsChecked = _settings.EnabledAddons.GetValueOrDefault("airronexile-highvalue-filter", true);
         AddonOverlayCheckBox.IsChecked = _settings.EnabledAddons.GetValueOrDefault("airronexile-price-overlay", true);
         AddonNeverSinkCheckBox.IsChecked = _settings.EnabledAddons.GetValueOrDefault("neversink-poe2-filter", false);
-        AddonHotkeyBadge.Text = $"{_settings.HotkeyModifiers}+{_settings.HotkeyKey}".ToUpperInvariant();
 
         _customAddons.Clear();
         foreach (var item in _settings.CustomAddons)
@@ -141,7 +143,7 @@ public partial class MainWindow : Window
             _trayIcon?.ShowBalloonTip(
                 2000,
                 "AirronExile Running in Tray",
-                $"Price-check overlay is active. Press {_settings.HotkeyModifiers}+{_settings.HotkeyKey} over any PoE2 item.",
+                "Price overlay is active. Hover any PoE2 item and press Ctrl+C (or Ctrl+D).",
                 System.Windows.Forms.ToolTipIcon.Info);
             return;
         }
@@ -181,7 +183,7 @@ public partial class MainWindow : Window
         {
             _economy = await _economyClient.FetchEconomyAsync(_settings.SelectedLeague);
             GameLauncherService.SaveCachedEconomy(_economy);
-            RefreshEconomyGrid();
+            RefreshEconomyViews();
             SetStatus($"Synced {_economy.Items.Count} PoE2 items from {_economy.Source} (1 Div = {_economy.DivineToExaltedRate:0.#} Ex).");
         }
         catch (Exception ex)
@@ -192,6 +194,13 @@ public partial class MainWindow : Window
         {
             RefreshPricesButton.IsEnabled = true;
         }
+    }
+
+    private void RefreshEconomyViews()
+    {
+        RefreshEconomyGrid();
+        RefreshWatchlistGrid();
+        UpdateCurrencyConverter();
     }
 
     private void RefreshEconomyGrid()
@@ -206,6 +215,41 @@ public partial class MainWindow : Window
         EconomyDataGrid.ItemsSource = filtered;
         EconomyRateSummaryText.Text =
             $"{_economy.Source}  |  League: {_economy.League}  |  1 Divine = {_economy.DivineToExaltedRate:0.#} Exalted  |  {_economy.Items.Count} items synced";
+    }
+
+    private void RefreshWatchlistGrid()
+    {
+        string query = WatchlistSearchTextBox.Text?.Trim() ?? string.Empty;
+        var items = _economy.Items.Where(i => i.ExaltedValue >= 2.0);
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            items = items.Where(i =>
+                i.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                i.Category.Contains(query, StringComparison.OrdinalIgnoreCase));
+        }
+
+        WatchlistDataGrid.ItemsSource = items.Take(200).ToList();
+    }
+
+    private void UpdateCurrencyConverter()
+    {
+        if (ConverterAmountTextBox is null || ConverterCurrencyComboBox is null || ConverterResultText is null) return;
+
+        if (!double.TryParse(ConverterAmountTextBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double amt) || amt < 0)
+        {
+            ConverterResultText.Text = "Enter a valid number to convert at live league rates.";
+            return;
+        }
+
+        string currency = (ConverterCurrencyComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Divine Orb";
+        var (div, ex, chaos, fastNote) = PriceEvaluator.ConvertCurrency(
+            amt,
+            currency,
+            _economy.DivineToExaltedRate,
+            _economy.DivineToChaosRate);
+
+        ConverterResultText.Text =
+            $"{div:0.##} Divine  =  {ex:0.#} Exalted  =  {chaos:0.#} Chaos   |   Fast Sell: {fastNote}";
     }
 
     private async Task CheckForAppUpdateAsync(string currentVersion)
@@ -231,34 +275,92 @@ public partial class MainWindow : Window
         {
             SaveSettingsFromUi();
             var result = PriceEvaluator.Evaluate(item, _economy, _settings.Thresholds);
-            _overlayWindow.ShowResult(result, cursorPos);
+            _overlayWindow.ShowResult(result, cursorPos, _settings.OverlayAutoHideSeconds);
+            RecordSessionLoot(result);
             SetStatus($"Price checked: {item.DisplayTitle} -> {result.PriceHeadline}");
         });
+    }
+
+    private void RecordSessionLoot(PriceCheckResult result)
+    {
+        double exVal = result.StackTotalExalted ?? result.EstimatedExalted ?? 0;
+        double divVal = result.StackTotalDivine ?? result.EstimatedDivine ?? 0;
+
+        _sessionLog.Insert(0, new SessionLootEntry
+        {
+            TimeText = DateTime.Now.ToString("HH:mm"),
+            ItemTitle = result.Item.DisplayTitle,
+            TierLabel = result.TierLabel,
+            PriceSummary = result.PriceHeadline,
+            FastSellNote = string.IsNullOrWhiteSpace(result.FastSellBuyoutNote) ? "-" : result.FastSellBuyoutNote,
+            ExaltedValue = exVal,
+            DivineValue = divVal
+        });
+
+        while (_sessionLog.Count > 100)
+        {
+            _sessionLog.RemoveAt(_sessionLog.Count - 1);
+        }
+
+        UpdateSessionTotals();
+    }
+
+    private void UpdateSessionTotals()
+    {
+        double totalEx = _sessionLog.Sum(x => x.ExaltedValue);
+        double totalDiv = _sessionLog.Sum(x => x.DivineValue);
+        SessionTotalText.Text = $"Session Total: {totalEx:0.#} Exalted ({totalDiv:0.##} Div)  |  {_sessionLog.Count} item(s) checked";
+    }
+
+    private void OverlayWindow_BuyoutCopied(string buyoutNote)
+    {
+        try
+        {
+            _hotkeyService.SuppressClipboardBriefly(600);
+            System.Windows.Clipboard.SetText(buyoutNote);
+            SetStatus($"Copied fast-sell stash note to clipboard: {buyoutNote}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not copy to clipboard: {ex.Message}");
+        }
     }
 
     private void ApplyHotkeyRegistration()
     {
         bool overlayOn = _settings.OverlayEnabled && _settings.EnabledAddons.GetValueOrDefault("airronexile-price-overlay", true);
+        _hotkeyService.OverlayEnabled = overlayOn;
+        _hotkeyService.AutoClipboardEnabled = _settings.AutoClipboardWatch;
+
         if (!overlayOn)
         {
             _hotkeyService.Unregister();
-            HotkeyStatusText.Text = "Overlay Hotkey: Disabled";
+            HotkeyStatusText.Text = "Overlay: Disabled";
             HotkeyStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(155, 168, 190));
+            AddonHotkeyBadge.Text = "DISABLED";
             return;
         }
 
-        bool ok = _hotkeyService.Register(_settings.HotkeyModifiers, _settings.HotkeyKey);
-        string combo = $"{_settings.HotkeyModifiers}+{_settings.HotkeyKey}";
-        AddonHotkeyBadge.Text = combo.ToUpperInvariant();
+        bool hotkeyDisabled = _settings.HotkeyKey.Equals("None", StringComparison.OrdinalIgnoreCase) ||
+                              _settings.HotkeyModifiers.Equals("None", StringComparison.OrdinalIgnoreCase);
 
-        if (ok)
+        bool ok = hotkeyDisabled || _hotkeyService.Register(_settings.HotkeyModifiers, _settings.HotkeyKey);
+
+        var activeModes = new List<string>();
+        if (_settings.AutoClipboardWatch) activeModes.Add("Ctrl+C");
+        if (!hotkeyDisabled && ok) activeModes.Add($"{_settings.HotkeyModifiers}+{_settings.HotkeyKey}");
+
+        string modeLabel = activeModes.Count > 0 ? string.Join(" / ", activeModes) : "No trigger selected";
+        AddonHotkeyBadge.Text = modeLabel.ToUpperInvariant();
+
+        if (activeModes.Count > 0)
         {
-            HotkeyStatusText.Text = $"Overlay Hotkey: {combo} (Active)";
+            HotkeyStatusText.Text = $"Overlay: {modeLabel} (Active, No Focus Steal)";
             HotkeyStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(52, 179, 122));
         }
         else
         {
-            HotkeyStatusText.Text = $"Overlay Hotkey: {combo} (Conflict)";
+            HotkeyStatusText.Text = "Overlay: Hotkey conflict (Enable Ctrl+C mode)";
             HotkeyStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(217, 72, 72));
         }
     }
@@ -290,9 +392,16 @@ public partial class MainWindow : Window
             _settings.Thresholds.WorthSellingExalted = wEx;
 
         _settings.OverlayEnabled = OverlayEnabledCheckBox.IsChecked == true;
+        _settings.AutoClipboardWatch = AutoClipboardCheckBox.IsChecked == true;
         _settings.MinimizeToTray = MinimizeToTrayCheckBox.IsChecked == true;
         _settings.HotkeyModifiers = (HotkeyModifierComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Ctrl";
         _settings.HotkeyKey = (HotkeyKeyComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "D";
+
+        if (AutoHideSecondsComboBox.SelectedItem is ComboBoxItem hideItem &&
+            int.TryParse(hideItem.Tag?.ToString(), out int secs))
+        {
+            _settings.OverlayAutoHideSeconds = secs;
+        }
 
         _settings.EnabledAddons["airronexile-highvalue-filter"] = AddonFilterCheckBox.IsChecked == true;
         _settings.EnabledAddons["airronexile-price-overlay"] = AddonOverlayCheckBox.IsChecked == true;
@@ -300,6 +409,39 @@ public partial class MainWindow : Window
 
         _settings.CustomAddons = _customAddons.ToList();
         GameLauncherService.SaveSettings(_settings);
+    }
+
+    private async void OneClickSetupButton_Click(object sender, RoutedEventArgs e)
+    {
+        OneClickSetupButton.IsEnabled = false;
+        try
+        {
+            await RefreshEconomyAsync();
+            OverlayEnabledCheckBox.IsChecked = true;
+            AutoClipboardCheckBox.IsChecked = true;
+            AddonFilterCheckBox.IsChecked = true;
+            AddonOverlayCheckBox.IsChecked = true;
+            SaveSettingsFromUi();
+            ApplyHotkeyRegistration();
+
+            var result = LootFilterGenerator.Generate(_economy, _settings.Strictness, _settings.Thresholds);
+            Directory.CreateDirectory(_settings.Poe2FilterDirectory);
+            string dest = Path.Combine(_settings.Poe2FilterDirectory, LootFilterGenerator.DefaultFilterFileName);
+            File.WriteAllText(dest, result.FilterContent);
+
+            string summary =
+                $"1-Click Setup complete! Synced {_economy.Items.Count} prices, installed {LootFilterGenerator.DefaultFilterFileName} ({result.TotalRuleBlocks} rules), and started the non-activating overlay (Ctrl+C / Ctrl+D).";
+            FilterStatusHintText.Text = summary + " In PoE2: Options -> Game -> Item Filter -> select AirronExile_HighValue -> Reload.";
+            SetStatus(summary);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"1-Click Setup error: {ex.Message}");
+        }
+        finally
+        {
+            OneClickSetupButton.IsEnabled = true;
+        }
     }
 
     private async void LeagueComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -313,10 +455,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void RefreshPricesButton_Click(object sender, RoutedEventArgs e)
-    {
-        await RefreshEconomyAsync();
-    }
+    private async void RefreshPricesButton_Click(object sender, RoutedEventArgs e) => await RefreshEconomyAsync();
 
     private void LaunchGameButton_Click(object sender, RoutedEventArgs e)
     {
@@ -324,15 +463,9 @@ public partial class MainWindow : Window
         SetStatus(msg);
     }
 
-    private void DownloadUpdateButton_Click(object sender, RoutedEventArgs e)
-    {
-        GameLauncherService.OpenUrl(_updateDownloadUrl);
-    }
+    private void DownloadUpdateButton_Click(object sender, RoutedEventArgs e) => GameLauncherService.OpenUrl(_updateDownloadUrl);
 
-    private async void SyncManifestButton_Click(object sender, RoutedEventArgs e)
-    {
-        await SyncManifestAsync();
-    }
+    private async void SyncManifestButton_Click(object sender, RoutedEventArgs e) => await SyncManifestAsync();
 
     private void AddonToggle_Click(object sender, RoutedEventArgs e)
     {
@@ -505,9 +638,17 @@ public partial class MainWindow : Window
         GameLauncherService.OpenFolder(_settings.Poe2FilterDirectory);
     }
 
-    private void EconomySearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    private void EconomySearchTextBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshEconomyGrid();
+
+    private void WatchlistSearchTextBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshWatchlistGrid();
+
+    private void ConverterInput_Changed(object sender, EventArgs e) => UpdateCurrencyConverter();
+
+    private void ClearSessionLogButton_Click(object sender, RoutedEventArgs e)
     {
-        RefreshEconomyGrid();
+        _sessionLog.Clear();
+        UpdateSessionTotals();
+        SetStatus("Cleared session loot log.");
     }
 
     private void OverlaySettingChanged_Click(object sender, RoutedEventArgs e)
@@ -520,7 +661,7 @@ public partial class MainWindow : Window
     {
         SaveSettingsFromUi();
         ApplyHotkeyRegistration();
-        SetStatus($"Applied global price-check hotkey: {_settings.HotkeyModifiers}+{_settings.HotkeyKey}");
+        SetStatus("Applied non-activating overlay settings.");
     }
 
     private void TestSampleCurrencyButton_Click(object sender, RoutedEventArgs e)
@@ -539,7 +680,8 @@ public partial class MainWindow : Window
         {
             SaveSettingsFromUi();
             var result = PriceEvaluator.Evaluate(parsed, _economy, _settings.Thresholds);
-            _overlayWindow.ShowResult(result, new System.Windows.Point(Left + 300, Top + 180));
+            _overlayWindow.ShowResult(result, new System.Windows.Point(Left + 320, Top + 160), _settings.OverlayAutoHideSeconds);
+            RecordSessionLoot(result);
         }
     }
 
@@ -567,14 +709,12 @@ public partial class MainWindow : Window
         {
             SaveSettingsFromUi();
             var result = PriceEvaluator.Evaluate(parsed, _economy, _settings.Thresholds);
-            _overlayWindow.ShowResult(result, new System.Windows.Point(Left + 300, Top + 180));
+            _overlayWindow.ShowResult(result, new System.Windows.Point(Left + 320, Top + 160), _settings.OverlayAutoHideSeconds);
+            RecordSessionLoot(result);
         }
     }
 
-    private void SetStatus(string text)
-    {
-        StatusBarText.Text = text;
-    }
+    private void SetStatus(string text) => StatusBarText.Text = text;
 
     private static void SelectComboBoxByText(System.Windows.Controls.ComboBox box, string value)
     {
@@ -583,6 +723,18 @@ public partial class MainWindow : Window
             if (string.Equals(item.Content?.ToString(), value, StringComparison.OrdinalIgnoreCase))
             {
                 box.SelectedItem = item;
+                return;
+            }
+        }
+    }
+
+    private void SelectAutoHideComboBox(int seconds)
+    {
+        foreach (ComboBoxItem item in AutoHideSecondsComboBox.Items)
+        {
+            if (int.TryParse(item.Tag?.ToString(), out int tagVal) && tagVal == seconds)
+            {
+                AutoHideSecondsComboBox.SelectedItem = item;
                 return;
             }
         }

@@ -103,8 +103,8 @@ public sealed class AddonSyncService
             {
                 Id = "airronexile-highvalue-filter",
                 Name = "AirronExile High-Value Loot Filter",
-                Description = "Generates a live-economy PoE2 .filter highlighting Jackpot, High-Value, Valuable, and Sellable drops.",
-                Version = "1.0.0",
+                Description = "Generates a live-economy PoE2 .filter highlighting Jackpot, High-Value, Valuable, and Sellable drops with visual color key.",
+                Version = "1.1.0",
                 Kind = "builtin",
                 FileName = LootFilterGenerator.DefaultFilterFileName,
                 DownloadUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/addons-latest/{LootFilterGenerator.DefaultFilterFileName}",
@@ -113,11 +113,11 @@ public sealed class AddonSyncService
             new AddonEntry
             {
                 Id = "airronexile-price-overlay",
-                Name = "AirronExile Price-Check Overlay",
-                Description = "Press Ctrl+D over any item in PoE2 to see live Divine/Exalted prices, rare mod highlights, and one-click Trade2 search.",
-                Version = "1.0.0",
+                Name = "AirronExile Non-Activating Price Overlay",
+                Description = "Hover any item in PoE2 and press Ctrl+C (auto-clipboard) or Ctrl+D for instant Fast Sell ~b/o pricing, rare sell advisor, and Trade2 search without minimizing PoE2.",
+                Version = "1.1.0",
                 Kind = "builtin",
-                TosSafeNote = "External clipboard-only overlay (no memory reading or DLL injection)"
+                TosSafeNote = "External non-activating clipboard overlay (no memory reading or DLL injection)"
             },
             new AddonEntry
             {

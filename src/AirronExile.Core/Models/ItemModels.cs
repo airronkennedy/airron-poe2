@@ -54,8 +54,12 @@ public sealed class PriceCheckResult
     public ParsedPoe2Item Item { get; set; } = new();
     public SellTier Tier { get; set; } = SellTier.LowValue;
     public string TierLabel { get; set; } = "LOW VALUE";
+    public string ActionAdviceBadge { get; set; } = string.Empty;
     public string PriceHeadline { get; set; } = "No direct price";
     public string PriceSubline { get; set; } = string.Empty;
+    public string MarketPriceText { get; set; } = string.Empty;
+    public string FastSellPriceText { get; set; } = string.Empty;
+    public string FastSellBuyoutNote { get; set; } = string.Empty;
     public double? EstimatedExalted { get; set; }
     public double? EstimatedDivine { get; set; }
     public double? StackTotalExalted { get; set; }
@@ -64,4 +68,15 @@ public sealed class PriceCheckResult
     public string SellAdvice { get; set; } = string.Empty;
     public string TradeSearchUrl { get; set; } = string.Empty;
     public List<RareModHighlight> Highlights { get; set; } = new();
+}
+
+public sealed class SessionLootEntry
+{
+    public string TimeText { get; set; } = string.Empty;
+    public string ItemTitle { get; set; } = string.Empty;
+    public string TierLabel { get; set; } = string.Empty;
+    public string PriceSummary { get; set; } = string.Empty;
+    public string FastSellNote { get; set; } = string.Empty;
+    public double ExaltedValue { get; set; }
+    public double DivineValue { get; set; }
 }

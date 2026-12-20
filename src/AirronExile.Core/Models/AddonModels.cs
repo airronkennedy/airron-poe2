@@ -37,10 +37,10 @@ public sealed class AddonEntry
     public string Description { get; set; } = string.Empty;
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "1.0.0";
+    public string Version { get; set; } = "1.1.0";
 
     [JsonPropertyName("kind")]
-    public string Kind { get; set; } = "builtin"; // builtin | filter | external
+    public string Kind { get; set; } = "builtin";
 
     [JsonPropertyName("downloadUrl")]
     public string DownloadUrl { get; set; } = string.Empty;
@@ -64,7 +64,7 @@ public sealed class CustomAddonRecord
     public string Name { get; set; } = string.Empty;
 
     [JsonPropertyName("kind")]
-    public string Kind { get; set; } = "filter"; // filter | external-exe
+    public string Kind { get; set; } = "filter";
 
     [JsonPropertyName("path")]
     public string Path { get; set; } = string.Empty;
@@ -92,6 +92,12 @@ public sealed class AppSettings
 
     [JsonPropertyName("overlayEnabled")]
     public bool OverlayEnabled { get; set; } = true;
+
+    [JsonPropertyName("autoClipboardWatch")]
+    public bool AutoClipboardWatch { get; set; } = true;
+
+    [JsonPropertyName("overlayAutoHideSeconds")]
+    public int OverlayAutoHideSeconds { get; set; } = 8;
 
     [JsonPropertyName("hotkeyModifiers")]
     public string HotkeyModifiers { get; set; } = "Ctrl";

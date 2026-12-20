@@ -59,7 +59,23 @@ public sealed class PricedItem
     [JsonPropertyName("isEstimatedFallback")]
     public bool IsEstimatedFallback { get; set; }
 
+    [JsonIgnore]
     public string FormattedPrice => FormatPrice(DivineValue, ExaltedValue);
+
+    [JsonIgnore]
+    public string TrendLabel
+    {
+        get
+        {
+            if (!ChangePercent7d.HasValue) return "STABLE";
+            if (ChangePercent7d.Value >= 10.0) return $"RISING (+{ChangePercent7d.Value:0.#}%)";
+            if (ChangePercent7d.Value <= -10.0) return $"DIPPING ({ChangePercent7d.Value:0.#}%)";
+            return $"STABLE ({ChangePercent7d.Value:+0.#;-0.#;0}%)";
+        }
+    }
+
+    [JsonIgnore]
+    public string FastSellNote => Services.PriceEvaluator.FormatBuyoutNote(DivineValue * 0.92, ExaltedValue * 0.92);
 
     public static string FormatPrice(double divineValue, double exaltedValue)
     {
@@ -111,7 +127,6 @@ public sealed class EconomySnapshot
             string.Equals(i.Name, trimmed, StringComparison.OrdinalIgnoreCase));
         if (exact != null) return exact;
 
-        // Match Uncut Gem level syntax or stripped plural/stack forms
         return Items.FirstOrDefault(i =>
             trimmed.Contains(i.Name, StringComparison.OrdinalIgnoreCase) && i.Name.Length >= 6);
     }
