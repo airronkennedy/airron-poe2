@@ -6,31 +6,31 @@ namespace AirronExile.Core.Services;
 
 public static partial class PriceEvaluator
 {
-    [GeneratedRegex(@"+?(d+)s+tos+maximums+Life", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\+?(\d+)\s+to\s+maximum\s+Life", RegexOptions.IgnoreCase)]
     private static partial Regex MaxLifeRegex();
 
-    [GeneratedRegex(@"+?(d+)s+tos+maximums+Energys+Shield", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\+?(\d+)\s+to\s+maximum\s+Energy\s+Shield", RegexOptions.IgnoreCase)]
     private static partial Regex MaxEsRegex();
 
-    [GeneratedRegex(@"+?(d+)%s+tos+(Fire|Cold|Lightning|Chaos|alls+Elemental)s+Resistance", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\+?(\d+)%\s+to\s+(Fire|Cold|Lightning|Chaos|all\s+Elemental)\s+Resistance", RegexOptions.IgnoreCase)]
     private static partial Regex ResistanceRegex();
 
-    [GeneratedRegex(@"(d+)%s+increaseds+Movements+Speed", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(\d+)%\s+increased\s+Movement\s+Speed", RegexOptions.IgnoreCase)]
     private static partial Regex MoveSpeedRegex();
 
-    [GeneratedRegex(@"+(d+)s+tos+Levels+ofs+alls+(.+?)s*Skills", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\+(\d+)\s+to\s+Level\s+of\s+all\s+(.+?)\s*Skills", RegexOptions.IgnoreCase)]
     private static partial Regex PlusSkillLevelRegex();
 
-    [GeneratedRegex(@"+?(d+)s+tos+Spirit", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\+?(\d+)\s+to\s+Spirit", RegexOptions.IgnoreCase)]
     private static partial Regex SpiritRegex();
 
-    [GeneratedRegex(@"(d+)%s+increaseds+Raritys+ofs+Itemss+found", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(\d+)%\s+increased\s+Rarity\s+of\s+Items\s+found", RegexOptions.IgnoreCase)]
     private static partial Regex ItemRarityRegex();
 
-    [GeneratedRegex(@"(d+)%s+increaseds+(Attack|Cast)s+Speed", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(\d+)%\s+increased\s+(Attack|Cast)\s+Speed", RegexOptions.IgnoreCase)]
     private static partial Regex SpeedModRegex();
 
-    [GeneratedRegex(@"(d+)%s+increaseds+Criticals+(Hits+Chance|Damages+Bonus)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(\d+)%\s+increased\s+Critical\s+(Hit\s+Chance|Damage\s+Bonus)", RegexOptions.IgnoreCase)]
     private static partial Regex CritModRegex();
 
     public static PriceCheckResult Evaluate(

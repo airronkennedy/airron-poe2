@@ -90,10 +90,10 @@ public static class GameLauncherService
     {
         string[] candidates =
         [
-            @"C:Program Files (x86)Grinding Gear GamesPath of Exile 2PathOfExile.exe",
-            @"C:Program FilesGrinding Gear GamesPath of Exile 2PathOfExile.exe",
-            @"D:GamesPath of Exile 2PathOfExile.exe",
-            @"C:Program Files (x86)SteamsteamappscommonPath of Exile 2PathOfExileSteam.exe"
+            @"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\PathOfExile.exe",
+            @"C:\Program Files\Grinding Gear Games\Path of Exile 2\PathOfExile.exe",
+            @"D:\Games\Path of Exile 2\PathOfExile.exe",
+            @"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\PathOfExileSteam.exe"
         ];
 
         return candidates.FirstOrDefault(File.Exists);

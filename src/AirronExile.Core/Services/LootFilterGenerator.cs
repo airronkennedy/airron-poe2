@@ -81,7 +81,7 @@ public static class LootFilterGenerator
         // SECTION 1: QUEST & INSTANCE ITEMS (NEVER HIDE)
         sb.AppendLine("# [SECTION 1] Quest & Instance Local Items");
         AppendBlock(sb, ref blockCount, "Show",
-            "Class == "Quest Items" "Instance Local Items"",
+            "Class == \"Quest Items\" \"Instance Local Items\"",
             "SetFontSize 38",
             "SetTextColor 74 230 58 255",
             "SetBorderColor 74 230 58 255",
@@ -144,7 +144,7 @@ public static class LootFilterGenerator
         // SECTION 6: PINNACLE KEYS, VAULT KEYS, OMENS, EXPEDITION LOGBOOKS
         sb.AppendLine("# [SECTION 6] Pinnacle Keys, Vault Keys, Omens & Logbooks");
         AppendBlock(sb, ref blockCount, "Show",
-            "Class == "Pinnacle Keys" "Vault Keys"",
+            "Class == \"Pinnacle Keys\" \"Vault Keys\"",
             "SetFontSize 44",
             "SetTextColor 255 255 255 255",
             "SetBorderColor 255 60 60 255",
@@ -154,7 +154,7 @@ public static class LootFilterGenerator
             "MinimapIcon 0 Red Star");
 
         AppendBlock(sb, ref blockCount, "Show",
-            "Class == "Omen" "Expedition Logbook"",
+            "Class == \"Omen\" \"Expedition Logbook\"",
             "SetFontSize 40",
             "SetTextColor 255 215 80 255",
             "SetBorderColor 255 170 0 255",
@@ -167,7 +167,7 @@ public static class LootFilterGenerator
         sb.AppendLine("# [SECTION 7] Unique Items");
         AppendBlock(sb, ref blockCount, "Show",
             "Rarity Unique",
-            "Class == "Amulets" "Belts" "Rings" "Jewels" "Charms"",
+            "Class == \"Amulets\" \"Belts\" \"Rings\" \"Jewels\" \"Charms\"",
             "SetFontSize 44",
             "SetTextColor 255 255 255 255",
             "SetBorderColor 255 128 0 255",
@@ -189,7 +189,7 @@ public static class LootFilterGenerator
         // SECTION 8: WAYSTONES
         sb.AppendLine("# [SECTION 8] Waystones");
         AppendBlock(sb, ref blockCount, "Show",
-            "Class == "Waystones"",
+            "Class == \"Waystones\"",
             "WaystoneTier >= 15",
             "SetFontSize 42",
             "SetTextColor 255 255 255 255",
@@ -200,7 +200,7 @@ public static class LootFilterGenerator
             "MinimapIcon 0 Red Square");
 
         AppendBlock(sb, ref blockCount, "Show",
-            "Class == "Waystones"",
+            "Class == \"Waystones\"",
             "WaystoneTier >= 11",
             "SetFontSize 38",
             "SetTextColor 255 225 120 255",
@@ -212,7 +212,7 @@ public static class LootFilterGenerator
 
         string lowWaystoneAction = strictness >= FilterStrictness.UberStrict ? "Hide" : "Show";
         AppendBlock(sb, ref blockCount, lowWaystoneAction,
-            "Class == "Waystones"",
+            "Class == \"Waystones\"",
             "SetFontSize 32",
             "SetTextColor 220 220 220 240",
             "SetBorderColor 160 160 160 220",
@@ -221,7 +221,7 @@ public static class LootFilterGenerator
         // SECTION 9: UNCUT GEMS & HIGH-LEVEL SKILL/SUPPORT GEMS
         sb.AppendLine("# [SECTION 9] Skill Gems & Support Gems");
         AppendBlock(sb, ref blockCount, "Show",
-            "Class == "Skill Gems" "Support Gems"",
+            "Class == \"Skill Gems\" \"Support Gems\"",
             "ItemLevel >= 19",
             "SetFontSize 42",
             "SetTextColor 0 255 230 255",
@@ -233,7 +233,7 @@ public static class LootFilterGenerator
 
         string midGemAction = strictness >= FilterStrictness.UberStrict ? "Hide" : "Show";
         AppendBlock(sb, ref blockCount, midGemAction,
-            "Class == "Skill Gems" "Support Gems"",
+            "Class == \"Skill Gems\" \"Support Gems\"",
             "SetFontSize 34",
             "SetTextColor 80 220 210 255",
             "SetBorderColor 40 160 155 230",
@@ -242,7 +242,7 @@ public static class LootFilterGenerator
         // SECTION 10: JEWELS, AUGMENTS (RUNES / SOUL CORES), CHARMS
         sb.AppendLine("# [SECTION 10] Jewels, Augments & Charms");
         AppendBlock(sb, ref blockCount, "Show",
-            "Class == "Jewels"",
+            "Class == \"Jewels\"",
             "SetFontSize 38",
             "SetTextColor 130 245 255 255",
             "SetBorderColor 60 210 235 255",
@@ -253,7 +253,7 @@ public static class LootFilterGenerator
 
         string augmentAction = strictness >= FilterStrictness.UberStrict ? "Hide" : "Show";
         AppendBlock(sb, ref blockCount, augmentAction,
-            "Class == "Augment"",
+            "Class == \"Augment\"",
             "SetFontSize 34",
             "SetTextColor 180 230 255 255",
             "SetBorderColor 90 175 230 240",
@@ -261,7 +261,7 @@ public static class LootFilterGenerator
 
         string charmAction = strictness >= FilterStrictness.Strict ? "Hide" : "Show";
         AppendBlock(sb, ref blockCount, charmAction,
-            "Class == "Charms"",
+            "Class == \"Charms\"",
             "SetFontSize 30",
             "SetTextColor 200 225 200 235",
             "SetBorderColor 110 160 110 210",
@@ -270,8 +270,8 @@ public static class LootFilterGenerator
         // SECTION 11: REMAINING STACKABLE CURRENCY
         sb.AppendLine("# [SECTION 11] Remaining Stackable Currency");
         AppendBlock(sb, ref blockCount, "Show",
-            "Class == "Stackable Currency"",
-            "BaseType == "Exalted Orb" "Chaos Orb" "Vaal Orb" "Orb of Alchemy" "Regal Orb" "Gemcutter's Prism" "Glassblower's Bauble" "Artificer's Orb" "Lesser Jeweller's Orb" "Greater Jeweller's Orb" "Perfect Jeweller's Orb"",
+            "Class == \"Stackable Currency\"",
+            "BaseType == \"Exalted Orb\" \"Chaos Orb\" \"Vaal Orb\" \"Orb of Alchemy\" \"Regal Orb\" \"Gemcutter's Prism\" \"Glassblower's Bauble\" \"Artificer's Orb\" \"Lesser Jeweller's Orb\" \"Greater Jeweller's Orb\" \"Perfect Jeweller's Orb\"",
             "SetFontSize 36",
             "SetTextColor 255 220 140 255",
             "SetBorderColor 220 175 80 255",
@@ -281,7 +281,7 @@ public static class LootFilterGenerator
 
         string lowCurrAction = strictness >= FilterStrictness.Strict ? "Hide" : "Show";
         AppendBlock(sb, ref blockCount, lowCurrAction,
-            "Class == "Stackable Currency"",
+            "Class == \"Stackable Currency\"",
             "SetFontSize 30",
             "SetTextColor 210 190 150 230",
             "SetBorderColor 140 120 85 200",
@@ -297,7 +297,7 @@ public static class LootFilterGenerator
             _ => 1500
         };
         AppendBlock(sb, ref blockCount, "Show",
-            "Class == "Coin"",
+            "Class == \"Coin\"",
             $"StackSize >= {minGold}",
             "SetFontSize 32",
             "SetTextColor 245 215 110 255",
@@ -305,14 +305,14 @@ public static class LootFilterGenerator
             "SetBackgroundColor 35 28 10 215");
 
         AppendBlock(sb, ref blockCount, "Hide",
-            "Class == "Coin"",
+            "Class == \"Coin\"",
             "SetFontSize 24");
 
         // SECTION 13: HIGH-VALUE RARE ACCESSORIES & ENDGAME RARES
         sb.AppendLine("# [SECTION 13] Rare Jewelry & Gear");
         AppendBlock(sb, ref blockCount, "Show",
             "Rarity Rare",
-            "Class == "Amulets" "Rings" "Belts"",
+            "Class == \"Amulets\" \"Rings\" \"Belts\"",
             "SetFontSize 38",
             "SetTextColor 255 245 110 255",
             "SetBorderColor 245 210 60 255",
@@ -331,7 +331,7 @@ public static class LootFilterGenerator
         AppendBlock(sb, ref blockCount, "Show",
             "Rarity Rare",
             $"ItemLevel >= {rareMinIlvl}",
-            "Class == "Boots" "Gloves" "Helmets" "Body Armours" "Bows" "Crossbows" "Quarterstaves" "Spears" "Staves" "Wands" "Sceptres" "Foci" "Quivers" "Daggers" "One Hand Maces" "Two Hand Maces" "One Hand Swords" "Two Hand Swords" "Bucklers" "Crest Shields" "Targes" "Tower Shields" "Talismans"",
+            "Class == \"Boots\" \"Gloves\" \"Helmets\" \"Body Armours\" \"Bows\" \"Crossbows\" \"Quarterstaves\" \"Spears\" \"Staves\" \"Wands\" \"Sceptres\" \"Foci\" \"Quivers\" \"Daggers\" \"One Hand Maces\" \"Two Hand Maces\" \"One Hand Swords\" \"Two Hand Swords\" \"Bucklers\" \"Crest Shields\" \"Targes\" \"Tower Shields\" \"Talismans\"",
             "SetFontSize 34",
             "SetTextColor 255 240 130 255",
             "SetBorderColor 190 165 55 235",
@@ -350,7 +350,7 @@ public static class LootFilterGenerator
 
             AppendBlock(sb, ref blockCount, "Show",
                 "Quality >= 10",
-                "Class == "Body Armours" "Boots" "Gloves" "Helmets" "Bows" "Crossbows" "Quarterstaves" "Spears" "Staves" "Wands" "Sceptres" "Foci" "One Hand Maces" "Two Hand Maces"",
+                "Class == \"Body Armours\" \"Boots\" \"Gloves\" \"Helmets\" \"Bows\" \"Crossbows\" \"Quarterstaves\" \"Spears\" \"Staves\" \"Wands\" \"Sceptres\" \"Foci\" \"One Hand Maces\" \"Two Hand Maces\"",
                 "SetFontSize 30",
                 "SetTextColor 200 220 255 240",
                 "SetBorderColor 120 165 230 220",
@@ -399,7 +399,7 @@ public static class LootFilterGenerator
         for (int i = 0; i < distinct.Count; i += chunkSize)
         {
             var chunk = distinct.Skip(i).Take(chunkSize);
-            string baseTypes = string.Join(" ", chunk.Select(n => $""{n}""));
+            string baseTypes = string.Join(" ", chunk.Select(n => $"\"{n}\""));
             var lines = new List<string>(styleLines.Length + 1)
             {
                 $"BaseType == {baseTypes}"

@@ -8,40 +8,40 @@ public static partial class Poe2ItemParser
 {
     private const string SectionSeparator = "--------";
 
-    [GeneratedRegex(@"^Item Class:s*(.+)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Item Class:\s*(.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex ItemClassRegex();
 
-    [GeneratedRegex(@"^Rarity:s*(.+)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Rarity:\s*(.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex RarityRegex();
 
-    [GeneratedRegex(@"^Item Level:s*(d+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Item Level:\s*(\d+)", RegexOptions.IgnoreCase)]
     private static partial Regex ItemLevelRegex();
 
-    [GeneratedRegex(@"^Waystone Tier:s*(d+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Waystone Tier:\s*(\d+)", RegexOptions.IgnoreCase)]
     private static partial Regex WaystoneTierRegex();
 
-    [GeneratedRegex(@"^Level:s*(d+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Level:\s*(\d+)", RegexOptions.IgnoreCase)]
     private static partial Regex GemLevelRegex();
 
-    [GeneratedRegex(@"^Quality:s*+?(d+)%", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Quality:\s*\+?(\d+)%", RegexOptions.IgnoreCase)]
     private static partial Regex QualityRegex();
 
-    [GeneratedRegex(@"^Stack Size:s*([d,]+)s*/", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Stack Size:\s*([\d,]+)\s*/", RegexOptions.IgnoreCase)]
     private static partial Regex StackSizeRegex();
 
-    [GeneratedRegex(@"^Sockets:s*(.+)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Sockets:\s*(.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex SocketsRegex();
 
-    [GeneratedRegex(@"^Physical Damage:s*(d+)-(d+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Physical Damage:\s*(\d+)-(\d+)", RegexOptions.IgnoreCase)]
     private static partial Regex PhysDamageRegex();
 
-    [GeneratedRegex(@"^Elemental Damage:s*(.+)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Elemental Damage:\s*(.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex EleDamageRegex();
 
-    [GeneratedRegex(@"(d+)-(d+)")]
+    [GeneratedRegex(@"(\d+)-(\d+)")]
     private static partial Regex DamageRangeRegex();
 
-    [GeneratedRegex(@"^Attacks per Second:s*([d.]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Attacks per Second:\s*([\d.]+)", RegexOptions.IgnoreCase)]
     private static partial Regex AttacksPerSecRegex();
 
     public static bool TryParse(string? clipboardText, out ParsedPoe2Item item)
@@ -49,10 +49,7 @@ public static partial class Poe2ItemParser
         item = new ParsedPoe2Item();
         if (string.IsNullOrWhiteSpace(clipboardText)) return false;
 
-        string normalized = clipboardText.Replace("
-", "
-").Replace('', '
-').Trim();
+        string normalized = clipboardText.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
         if (!normalized.Contains("Rarity:", StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -62,8 +59,7 @@ public static partial class Poe2ItemParser
         if (rawSections.Length == 0) return false;
 
         var sections = rawSections
-            .Select(s => s.Split('
-', StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => s.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                           .Select(l => l.Trim())
                           .Where(l => l.Length > 0)
                           .ToList())
@@ -74,7 +70,6 @@ public static partial class Poe2ItemParser
 
         item.RawText = normalized;
 
-        // Parse header section (section 0)
         var header = sections[0];
         var nameLines = new List<string>();
         bool foundRarity = false;
@@ -119,7 +114,6 @@ public static partial class Poe2ItemParser
         double eleAvg = 0;
         double aps = 0;
 
-        // Parse remaining sections
         for (int i = 1; i < sections.Count; i++)
         {
             var sec = sections[i];
@@ -240,7 +234,6 @@ public static partial class Poe2ItemParser
 
             if (!isMetaSection)
             {
-                // Skip flavor text on uniques (usually last section if no numbers and multi-word prose)
                 bool looksLikeFlavor = item.Rarity == ItemRarity.Unique &&
                                        i == sections.Count - 1 &&
                                        sec.All(l => !l.Any(char.IsDigit) && !l.Contains("(implicit)") && !l.Contains("(enchant)"));

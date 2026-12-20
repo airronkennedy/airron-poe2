@@ -34,15 +34,12 @@ public sealed class LootFilterGeneratorTests
         Assert.True(result.TotalRuleBlocks >= 15);
         Assert.Contains("Divine Orb", result.FilterContent);
         Assert.Contains("Mirror of Kalandra", result.FilterContent);
-        Assert.Contains("Class == "Waystones"", result.FilterContent);
-        Assert.Contains("Class == "Pinnacle Keys" "Vault Keys"", result.FilterContent);
+        Assert.Contains("Class == \"Waystones\"", result.FilterContent);
+        Assert.Contains("Class == \"Pinnacle Keys\" \"Vault Keys\"", result.FilterContent);
 
-        // Verify zero surrogate-pair emojis
         Assert.False(result.FilterContent.Any(char.IsSurrogate));
 
-        // Validate every PlayEffect, MinimapIcon, and PlayAlertSound line
-        foreach (string rawLine in result.FilterContent.Split('
-'))
+        foreach (string rawLine in result.FilterContent.Split('\n'))
         {
             string line = rawLine.Trim();
             if (line.StartsWith("PlayEffect ", StringComparison.Ordinal))
@@ -62,7 +59,7 @@ public sealed class LootFilterGeneratorTests
             }
             else if (line.StartsWith("PlayAlertSound ", StringComparison.Ordinal))
             {
-                var m = Regex.Match(line, @"^PlayAlertSounds+([1-6])s+(d+)$");
+                var m = Regex.Match(line, @"^PlayAlertSound\s+([1-6])\s+(\d+)$");
                 Assert.True(m.Success, $"Invalid PlayAlertSound line: {line}");
             }
         }

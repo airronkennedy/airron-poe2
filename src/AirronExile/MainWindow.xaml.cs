@@ -359,8 +359,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show($"Failed to build/install loot filter:
-{ex.Message}", "AirronExile", MessageBoxButton.OK, MessageBoxImage.Error);
+            System.Windows.MessageBox.Show($"Failed to build/install loot filter:\n{ex.Message}", "AirronExile", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -487,7 +486,7 @@ public partial class MainWindow : Window
     {
         using var dialog = new System.Windows.Forms.FolderBrowserDialog
         {
-            Description = "Select Path of Exile 2 Item Filter Folder (Documents\My Games\Path of Exile 2)",
+            Description = "Select Path of Exile 2 Item Filter Folder (Documents\\My Games\\Path of Exile 2)",
             SelectedPath = Directory.Exists(FilterFolderTextBox.Text)
                 ? FilterFolderTextBox.Text
                 : GameLauncherService.GetDefaultPoe2FilterDirectory()
