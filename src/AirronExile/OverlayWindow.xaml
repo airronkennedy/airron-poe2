@@ -191,11 +191,43 @@
                        TextWrapping="Wrap"
                        Margin="0,0,0,10"/>
 
+            <!-- Live Trade2 listings (background check, no browser) -->
+            <Border x:Name="Trade2Panel"
+                    Visibility="Collapsed"
+                    Background="#121A27"
+                    BorderBrush="#2E4A6B"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="10,8"
+                    Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="LIVE TRADE2 LISTINGS"
+                               Foreground="#7FB3FF"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Margin="0,0,0,4"/>
+                    <TextBlock x:Name="Trade2SummaryText"
+                               Text="Checking live Trade2 listings..."
+                               Foreground="#E6EDF8"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap"/>
+                    <ItemsControl x:Name="Trade2ListingsList" Margin="0,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisplayText}" Foreground="#C9D5E8" FontSize="11.5" Margin="0,1"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
             <!-- Action Row -->
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="1.1*"/>
+                    <ColumnDefinition Width="1.1*"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
                 <Button x:Name="CopyFastPriceButton"
@@ -208,11 +240,20 @@
 
                 <Button x:Name="TradeSearchButton"
                         Grid.Column="1"
-                        Content="Open Trade2 Search"
+                        Content="Check Trade2"
                         Focusable="False"
                         Style="{StaticResource SecondaryButton}"
-                        Margin="6,0,0,0"
+                        Margin="6,0,6,0"
                         Click="TradeSearchButton_Click"/>
+
+                <Button x:Name="TradeWebButton"
+                        Grid.Column="2"
+                        Content="Web"
+                        Focusable="False"
+                        ToolTip="Open this Trade2 search in your browser"
+                        Style="{StaticResource SecondaryButton}"
+                        Padding="10,4"
+                        Click="TradeWebButton_Click"/>
             </Grid>
 
             <TextBlock x:Name="FooterHintText"

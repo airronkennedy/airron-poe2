@@ -4,6 +4,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using AirronExile.Core.Models;
+using AirronExile.Core.Services;
 using AirronExile.Services;
 
 namespace AirronExile;
@@ -50,6 +51,17 @@ public partial class OverlayWindow : Window
     private DateTime _shownAtUtc = DateTime.MinValue;
     private int _autoHideSeconds = 8;
 
+    private PriceCheckResult? _currentResult;
+    private int _showGeneration;
+    private bool _trade2InFlight;
+    private string _liveTradeUrl = string.Empty;
+
+    /// <summary>Set by MainWindow: runs the background Trade2 check for the shown item.</summary>
+    public Func<ParsedPoe2Item, Task<Trade2SearchResult>>? Trade2Checker { get; set; }
+
+    /// <summary>When true, items without an exact market price run the Trade2 check automatically.</summary>
+    public bool AutoTrade2Enabled { get; set; } = true;
+
     public event Action<string>? BuyoutCopied;
 
     public OverlayWindow()
@@ -85,8 +97,25 @@ public partial class OverlayWindow : Window
         return IntPtr.Zero;
     }
 
+    public static bool LacksExactMarketPrice(PriceCheckResult result)
+    {
+        if (result.Item.Rarity == ItemRarity.Rare) return true;
+        if (string.IsNullOrWhiteSpace(result.FastSellBuyoutNote)) return true;
+        if (!result.EstimatedExalted.HasValue && result.Item.Rarity != ItemRarity.Currency) return true;
+        return false;
+    }
+
     public void ShowResult(PriceCheckResult result, System.Windows.Point cursorPhysicalPos, int autoHideSeconds = 8)
     {
+        _currentResult = result;
+        _showGeneration++;
+        _trade2InFlight = false;
+        _liveTradeUrl = string.Empty;
+        Trade2Panel.Visibility = Visibility.Collapsed;
+        Trade2ListingsList.ItemsSource = null;
+        TradeSearchButton.Content = "Check Trade2";
+        TradeSearchButton.IsEnabled = Trade2Checker != null;
+
         _tradeUrl = result.TradeSearchUrl;
         _buyoutNote = result.FastSellBuyoutNote;
         _autoHideSeconds = Math.Clamp(autoHideSeconds, 3, 60);
@@ -162,6 +191,68 @@ public partial class OverlayWindow : Window
         _shownAtUtc = DateTime.UtcNow;
         _autoHideTimer.Start();
         _escPollTimer.Start();
+
+        if (AutoTrade2Enabled && Trade2Checker != null && LacksExactMarketPrice(result))
+        {
+            _ = RunTrade2CheckAsync();
+        }
+    }
+
+    private async Task RunTrade2CheckAsync()
+    {
+        if (Trade2Checker == null || _currentResult == null || _trade2InFlight) return;
+        int generation = _showGeneration;
+        var item = _currentResult.Item;
+
+        _trade2InFlight = true;
+        Trade2Panel.Visibility = Visibility.Visible;
+        Trade2SummaryText.Text = "Checking live Trade2 listings...";
+        Trade2ListingsList.ItemsSource = null;
+        TradeSearchButton.Content = "Checking...";
+        TradeSearchButton.IsEnabled = false;
+
+        Trade2SearchResult live;
+        try
+        {
+            live = await Trade2Checker(item);
+        }
+        catch (Exception ex)
+        {
+            live = new Trade2SearchResult { Success = false, Message = $"Trade2 check failed ({ex.Message}).", SummaryText = $"Trade2 check failed ({ex.Message})." };
+        }
+
+        if (generation != _showGeneration) return;
+
+        _trade2InFlight = false;
+        TradeSearchButton.Content = "Check Trade2";
+        TradeSearchButton.IsEnabled = true;
+        if (!string.IsNullOrWhiteSpace(live.TradeUrl)) _liveTradeUrl = live.TradeUrl;
+
+        Trade2Panel.Visibility = Visibility.Visible;
+        if (live.Success)
+        {
+            Trade2SummaryText.Text = live.SummaryText + (live.FromCache ? "  (cached)" : "");
+            Trade2ListingsList.ItemsSource = live.Listings;
+
+            if (string.IsNullOrWhiteSpace(_buyoutNote) && !string.IsNullOrWhiteSpace(live.SuggestedBuyoutNote))
+            {
+                _buyoutNote = live.SuggestedBuyoutNote;
+                CopyFastPriceButton.Content = $"Copy {_buyoutNote}";
+                CopyFastPriceButton.IsEnabled = true;
+                if (string.IsNullOrWhiteSpace(FastSellPriceText.Text) || FastSellPriceText.Text == "Check Trade2")
+                {
+                    FastSellPriceText.Text = live.MedianText;
+                }
+            }
+        }
+        else
+        {
+            Trade2SummaryText.Text = string.IsNullOrWhiteSpace(live.Message) ? live.SummaryText : live.Message;
+            Trade2ListingsList.ItemsSource = null;
+        }
+
+        // Give time to read the results.
+        _shownAtUtc = DateTime.UtcNow;
     }
 
     public void DismissOverlay()
@@ -182,7 +273,7 @@ public partial class OverlayWindow : Window
             return;
         }
 
-        if (IsMouseOver)
+        if (IsMouseOver || _trade2InFlight)
         {
             _shownAtUtc = DateTime.UtcNow;
             return;
@@ -222,7 +313,7 @@ public partial class OverlayWindow : Window
         double y = (cursorPos.Y / dpiY) + 20;
 
         double maxX = SystemParameters.WorkArea.Right - Width - 16;
-        double maxY = SystemParameters.WorkArea.Bottom - 410;
+        double maxY = SystemParameters.WorkArea.Bottom - 620;
 
         Left = Math.Max(SystemParameters.WorkArea.Left + 8, Math.Min(x, maxX));
         Top = Math.Max(SystemParameters.WorkArea.Top + 8, Math.Min(y, maxY));
@@ -236,11 +327,18 @@ public partial class OverlayWindow : Window
         _shownAtUtc = DateTime.UtcNow;
     }
 
-    private void TradeSearchButton_Click(object sender, RoutedEventArgs e)
+    private async void TradeSearchButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(_tradeUrl))
+        _shownAtUtc = DateTime.UtcNow;
+        await RunTrade2CheckAsync();
+    }
+
+    private void TradeWebButton_Click(object sender, RoutedEventArgs e)
+    {
+        string url = !string.IsNullOrWhiteSpace(_liveTradeUrl) ? _liveTradeUrl : _tradeUrl;
+        if (!string.IsNullOrWhiteSpace(url))
         {
-            GameLauncherService.OpenUrl(_tradeUrl);
+            GameLauncherService.OpenUrl(url);
         }
         DismissOverlay();
     }

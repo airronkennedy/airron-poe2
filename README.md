@@ -34,3 +34,14 @@ Starting with v1.2.2, AirronExile updates itself. On startup it checks GitHub Re
 You can turn this off with the "Auto-Update App on Startup" checkbox in the Mods & Addons tab. When it is off, the update banner shows an "Update Now" button that runs the same in-place update.
 
 Versions before v1.2.2 do not have the self-updater, so you need to download AirronExile.exe one last time to get v1.2.2.
+
+## In-Game Trade2 Check (v1.3.0)
+
+The price overlay can now check live Trade2 listings in the background, without opening a browser tab and without taking focus away from Path of Exile 2.
+
+- Click "Check Trade2" in the overlay to load the LIVE TRADE2 LISTINGS panel: how many are listed, the lowest price, the median price, and the top live listings with how long ago each was posted.
+- If the item had no quick price, the copy button fills in a "~b/o" fast-sell price based on the live median.
+- Rares and other items without an exact poe.ninja or poe2scout price are checked automatically after Ctrl+C. Turn this off with "Auto-check live Trade2 listings" in the Price-Check Overlay tab.
+- The small "Web" button is only there for when you want to open the same search in your browser.
+- Results are cached for 60 seconds per item, and GGG rate limits are respected. If Trade2 rate-limits or blocks the request, the panel says so instead of failing.
+- Searches use the "Instant Buyout and In Person" status, because the plain "online" status only returns in-person trades and misses instant buyouts.

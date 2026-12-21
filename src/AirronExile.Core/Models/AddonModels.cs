@@ -37,7 +37,7 @@ public sealed class AddonEntry
     public string Description { get; set; } = string.Empty;
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "1.2.2";
+    public string Version { get; set; } = "1.3.0";
 
     [JsonPropertyName("kind")]
     public string Kind { get; set; } = "builtin";
@@ -98,6 +98,9 @@ public sealed class AppSettings
 
     [JsonPropertyName("autoUpdateOnStartup")]
     public bool AutoUpdateOnStartup { get; set; } = true;
+
+    [JsonPropertyName("autoTrade2Check")]
+    public bool AutoTrade2Check { get; set; } = true;
 
     [JsonPropertyName("showLegendBar")]
     public bool ShowLegendBar { get; set; } = false;

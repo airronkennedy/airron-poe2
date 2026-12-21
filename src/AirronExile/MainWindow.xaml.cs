@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private readonly AddonSyncService _addonSync = new();
     private readonly GlobalHotkeyService _hotkeyService = new();
     private readonly OverlayWindow _overlayWindow = new();
+    private readonly Trade2LiveSearchService _trade2 = new();
     private readonly LegendBarWindow _legendBarWindow = new();
 
     private AppSettings _settings = new();
@@ -40,11 +41,12 @@ public partial class MainWindow : Window
         CustomAddonsListBox.ItemsSource = _customAddons;
         SessionLogDataGrid.ItemsSource = _sessionLog;
         _overlayWindow.BuyoutCopied += OverlayWindow_BuyoutCopied;
+        _overlayWindow.Trade2Checker = CheckTrade2Async;
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.2";
+        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.3.0";
         VersionBadgeText.Text = $"v{ver}";
 
         _settings = GameLauncherService.LoadSettings();
@@ -85,6 +87,8 @@ public partial class MainWindow : Window
         OverlayEnabledCheckBox.IsChecked = _settings.OverlayEnabled;
         AutoClipboardCheckBox.IsChecked = _settings.AutoClipboardWatch;
         ShowLegendBarCheckBox.IsChecked = _settings.ShowLegendBar;
+        AutoTrade2CheckBox.IsChecked = _settings.AutoTrade2Check;
+        _overlayWindow.AutoTrade2Enabled = _settings.AutoTrade2Check;
         AutoUpdateCheckBox.IsChecked = _settings.AutoUpdateOnStartup;
         MinimizeToTrayCheckBox.IsChecked = _settings.MinimizeToTray;
         SelectComboBoxByText(HotkeyModifierComboBox, _settings.HotkeyModifiers);
@@ -354,6 +358,14 @@ public partial class MainWindow : Window
         SetStatus($"Manifest synced ({manifest.Addons.Count} managed addons ready).");
     }
 
+    private Task<Trade2SearchResult> CheckTrade2Async(ParsedPoe2Item item)
+    {
+        string league = _economy?.League ?? _settings.SelectedLeague;
+        double divEx = _economy?.DivineToExaltedRate ?? 300.0;
+        double divChaos = _economy?.DivineToChaosRate ?? 22.0;
+        return _trade2.SearchAsync(item, league, divEx, divChaos);
+    }
+
     private void HotkeyService_ItemCaptured(ParsedPoe2Item item, System.Windows.Point cursorPos)
     {
         Dispatcher.Invoke(() =>
@@ -479,6 +491,8 @@ public partial class MainWindow : Window
         _settings.OverlayEnabled = OverlayEnabledCheckBox.IsChecked == true;
         _settings.AutoClipboardWatch = AutoClipboardCheckBox.IsChecked == true;
         _settings.ShowLegendBar = ShowLegendBarCheckBox.IsChecked == true;
+        _settings.AutoTrade2Check = AutoTrade2CheckBox.IsChecked == true;
+        _overlayWindow.AutoTrade2Enabled = _settings.AutoTrade2Check;
         _settings.MinimizeToTray = MinimizeToTrayCheckBox.IsChecked == true;
         _settings.HotkeyModifiers = (HotkeyModifierComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Ctrl";
         _settings.HotkeyKey = (HotkeyKeyComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "D";
