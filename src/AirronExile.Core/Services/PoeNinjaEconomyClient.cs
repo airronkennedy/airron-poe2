@@ -180,7 +180,7 @@ public sealed class PoeNinjaEconomyClient
 
         var sorted = allItems.Values
             .OrderByDescending(i => i.DivineValue)
-            .ThenBy(i => i.Name, StringComparison.OrdinalIgnoreCase)
+            .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         string sourceLabel = liveUniques > 0
