@@ -33,8 +33,23 @@ public sealed class PoeNinjaEconomyClient
         "armour",
         "flask",
         "jewel",
-        "sanctum"
+        "sanctum",
+        "map"
     ];
+
+    // poe2scout labels unique tablet bases "X Precursor Tablet"; NeverSink's PoE2 filter
+    // uses the in-game base names "X Tablet". Emit both so unique tablets match either way.
+    private static readonly Dictionary<string, string> TabletBaseAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Abyss Precursor Tablet"] = "Abyss Tablet",
+        ["Breach Precursor Tablet"] = "Breach Tablet",
+        ["Delirium Precursor Tablet"] = "Delirium Tablet",
+        ["Expedition Precursor Tablet"] = "Expedition Tablet",
+        ["Irradiated Precursor Tablet"] = "Irradiated Tablet",
+        ["Overseer Precursor Tablet"] = "Overseer Tablet",
+        ["Ritual Precursor Tablet"] = "Ritual Tablet",
+        ["Temple Precursor Tablet"] = "Temple Tablet"
+    };
 
     private readonly HttpClient _http;
 
@@ -152,7 +167,7 @@ public sealed class PoeNinjaEconomyClient
             var liveUniqueList = await FetchAllLiveUniquesAsync(targetLeague, divToEx, divToChaos, ct);
             foreach (var u in liveUniqueList)
             {
-                liveUniques++;
+                if (!u.Id.EndsWith("-alias", StringComparison.Ordinal)) liveUniques++;
                 string key = $"unique:{u.Name}";
                 if (!allItems.ContainsKey(u.Name))
                 {
@@ -245,7 +260,7 @@ public sealed class PoeNinjaEconomyClient
         int page = 1;
         int totalPages = 1;
 
-        while (page <= totalPages && page <= 5)
+        while (page <= totalPages && page <= 15)
         {
             string url = string.Format(Poe2ScoutUniqueUrlTemplate, Uri.EscapeDataString(league), Uri.EscapeDataString(category), page);
             using var resp = await _http.GetAsync(url, ct);
@@ -298,6 +313,38 @@ public sealed class PoeNinjaEconomyClient
                         IsChanceable = isChanceable,
                         IsEstimatedFallback = false
                     });
+
+                    if (TabletBaseAliases.TryGetValue(baseType.Trim(), out var aliasBase))
+                    {
+                        items.Add(new PricedItem
+                        {
+                            Id = $"unique-{name.ToLowerInvariant().Replace(" ", "-")}-alias",
+                            Name = name,
+                            BaseType = aliasBase,
+                            Category = $"Unique ({Capitalize(category)})",
+                            DivineValue = divVal,
+                            ExaltedValue = exPrice,
+                            ChaosValue = divVal * divToChaos,
+                            IsChanceable = isChanceable,
+                            IsEstimatedFallback = false
+                        });
+                    }
+                    else if (string.Equals(baseType.Trim(), "Precursor Tablet", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Generic unique Precursor Tablet: also cover the plain "Tablet" base name.
+                        items.Add(new PricedItem
+                        {
+                            Id = $"unique-{name.ToLowerInvariant().Replace(" ", "-")}-alias",
+                            Name = name,
+                            BaseType = "Tablet",
+                            Category = $"Unique ({Capitalize(category)})",
+                            DivineValue = divVal,
+                            ExaltedValue = exPrice,
+                            ChaosValue = divVal * divToChaos,
+                            IsChanceable = isChanceable,
+                            IsEstimatedFallback = false
+                        });
+                    }
                 }
             }
 

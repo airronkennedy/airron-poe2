@@ -98,5 +98,44 @@ public sealed class LootFilterGeneratorTests
         int t2Idx = result.FilterContent.IndexOf("# [SECTION 3] TIER 2: 1-5 DIV", StringComparison.Ordinal);
         string t1Section = result.FilterContent[t1Idx..t2Idx];
         Assert.Contains("Utility Belt", t1Section);
+    
+    [Fact]
+    public void UniqueMapBasesAreTieredByLivePrice()
+    {
+        var snapshot = PoeNinjaEconomyClient.CreateFallbackSnapshot("Conquerors of Wraeclast");
+        snapshot.Items.Add(new PricedItem
+        {
+            Name = "The Grand Project",
+            BaseType = "Precursor Tablet",
+            Category = "Unique (Map)",
+            DivineValue = 5.8,
+            ExaltedValue = 1899.0
+        });
+        snapshot.Items.Add(new PricedItem
+        {
+            Name = "Clear Skies",
+            BaseType = "Delirium Precursor Tablet",
+            Category = "Unique (Map)",
+            DivineValue = 0.03,
+            ExaltedValue = 10.0
+        });
+        snapshot.Items.Add(new PricedItem
+        {
+            Name = "Clear Skies",
+            BaseType = "Delirium Tablet",
+            Category = "Unique (Map)",
+            DivineValue = 0.03,
+            ExaltedValue = 10.0
+        });
+
+        var result = LootFilterGenerator.Generate(snapshot, FilterStrictness.SemiStrict, new FilterThresholds());
+
+        int t1Idx = result.FilterContent.IndexOf("# [SECTION 2] TIER 1: 5+ DIV", StringComparison.Ordinal);
+        int t2Idx = result.FilterContent.IndexOf("# [SECTION 3] TIER 2: 1-5 DIV", StringComparison.Ordinal);
+        Assert.Contains("Precursor Tablet", result.FilterContent[t1Idx..t2Idx]);
+        Assert.Contains("Rarity Unique", result.FilterContent[t1Idx..t2Idx]);
+        Assert.Contains("Delirium Precursor Tablet", result.FilterContent);
+        Assert.Contains("Delirium Tablet", result.FilterContent);
     }
+}
 }

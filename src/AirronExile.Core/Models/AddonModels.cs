@@ -37,7 +37,7 @@ public sealed class AddonEntry
     public string Description { get; set; } = string.Empty;
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "1.2.0";
+    public string Version { get; set; } = "1.2.1";
 
     [JsonPropertyName("kind")]
     public string Kind { get; set; } = "builtin";

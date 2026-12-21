@@ -104,7 +104,7 @@ public sealed class AddonSyncService
                 Id = "airronexile-highvalue-filter",
                 Name = "AirronExile 7-Tier Price-Bracket Loot Filter",
                 Description = "Deep live-economy PoE2 .filter powered by poe.ninja + poe2scout (500+ live uniques, currencies, omens, runes, soul cores, tiered rares, uncut gems, chancing & iLvl 82+ crafting bases).",
-                Version = "1.2.0",
+                Version = "1.2.1",
                 Kind = "builtin",
                 FileName = LootFilterGenerator.DefaultFilterFileName,
                 DownloadUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/addons-latest/{LootFilterGenerator.DefaultFilterFileName}",
@@ -115,7 +115,7 @@ public sealed class AddonSyncService
                 Id = "airronexile-price-overlay",
                 Name = "AirronExile Non-Activating Price Overlay & F8 Legend Bar",
                 Description = "Hover any item in PoE2 and press Ctrl+C (auto-clipboard) or Ctrl+D for instant live pricing (all uniques, currencies, chancing & crafting bases, tiered rares) + toggleable F8 Mini Color-to-Price Bar.",
-                Version = "1.2.0",
+                Version = "1.2.1",
                 Kind = "builtin",
                 TosSafeNote = "External non-activating clipboard overlay (no memory reading or DLL injection)"
             },

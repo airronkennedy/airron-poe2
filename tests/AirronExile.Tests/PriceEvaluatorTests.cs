@@ -138,5 +138,32 @@ public sealed class PriceEvaluatorTests
         Assert.Equal(500.0, conv.Exalted, 1);
         Assert.Equal(40.0, conv.Chaos, 1);
         Assert.Equal("~b/o 1.8 divine", conv.FastSellNote);
+    
+    [Fact]
+    public void PricesIdentifiedUniqueMapFromLiveUniqueFeed()
+    {
+        var snapshot = PoeNinjaEconomyClient.CreateFallbackSnapshot("Conquerors of Wraeclast");
+        snapshot.Items.Add(new PricedItem
+        {
+            Name = "The Grand Project",
+            BaseType = "Precursor Tablet",
+            Category = "Unique (Map)",
+            DivineValue = 5.87,
+            ExaltedValue = 1900.0
+        });
+
+        var item = new ParsedPoe2Item
+        {
+            ItemClass = "Tablet",
+            Rarity = ItemRarity.Unique,
+            Name = "The Grand Project",
+            BaseType = "Precursor Tablet"
+        };
+
+        var result = PriceEvaluator.Evaluate(item, snapshot, new FilterThresholds());
+        Assert.Equal(SellTier.Jackpot, result.Tier);
+        Assert.Equal(5.87, result.EstimatedDivine);
+        Assert.StartsWith("~b/o ", result.FastSellBuyoutNote);
     }
+}
 }

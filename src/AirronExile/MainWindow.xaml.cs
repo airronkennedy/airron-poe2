@@ -41,7 +41,7 @@ public partial class MainWindow : Window
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.0";
+        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.1";
         VersionBadgeText.Text = $"v{ver}";
 
         _settings = GameLauncherService.LoadSettings();
