@@ -139,4 +139,3 @@ public sealed class LootFilterGeneratorTests
         Assert.Contains("Delirium Tablet", result.FilterContent);
     }
 }
-}

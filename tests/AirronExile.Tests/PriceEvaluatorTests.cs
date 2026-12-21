@@ -167,4 +167,3 @@ public sealed class PriceEvaluatorTests
         Assert.StartsWith("~b/o ", result.FastSellBuyoutNote);
     }
 }
-}
