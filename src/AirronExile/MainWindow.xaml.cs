@@ -30,6 +30,9 @@ public partial class MainWindow : Window
     private bool _isRealExit;
     private bool _suppressLeagueChange;
     private string _updateDownloadUrl = string.Empty;
+    private string _updateExeUrl = string.Empty;
+    private string _updateLatestTag = string.Empty;
+    private bool _selfUpdateRunning;
 
     public MainWindow()
     {
@@ -41,7 +44,7 @@ public partial class MainWindow : Window
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.1";
+        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.2";
         VersionBadgeText.Text = $"v{ver}";
 
         _settings = GameLauncherService.LoadSettings();
@@ -82,6 +85,7 @@ public partial class MainWindow : Window
         OverlayEnabledCheckBox.IsChecked = _settings.OverlayEnabled;
         AutoClipboardCheckBox.IsChecked = _settings.AutoClipboardWatch;
         ShowLegendBarCheckBox.IsChecked = _settings.ShowLegendBar;
+        AutoUpdateCheckBox.IsChecked = _settings.AutoUpdateOnStartup;
         MinimizeToTrayCheckBox.IsChecked = _settings.MinimizeToTray;
         SelectComboBoxByText(HotkeyModifierComboBox, _settings.HotkeyModifiers);
         SelectComboBoxByText(HotkeyKeyComboBox, _settings.HotkeyKey);
@@ -295,12 +299,52 @@ public partial class MainWindow : Window
 
     private async Task CheckForAppUpdateAsync(string currentVersion)
     {
-        var (available, latestTag, url) = await _addonSync.CheckAppUpdateAsync(currentVersion);
-        if (available && !string.IsNullOrWhiteSpace(url))
+        var (available, latestTag, url, exeUrl) = await _addonSync.CheckAppUpdateAsync(currentVersion);
+        if (!available) return;
+
+        _updateDownloadUrl = url;
+        _updateExeUrl = exeUrl;
+        _updateLatestTag = latestTag;
+
+        if (_settings.AutoUpdateOnStartup && SelfUpdateService.CanSelfUpdate() && !string.IsNullOrWhiteSpace(exeUrl))
         {
-            _updateDownloadUrl = url;
-            UpdateBannerText.Text = $"AirronExile {latestTag} is available on GitHub Releases.";
+            UpdateBannerText.Text = $"Updating AirronExile to {latestTag}... downloading...";
             UpdateBanner.Visibility = Visibility.Visible;
+            bool restarted = await ApplySelfUpdateAsync();
+            if (restarted) return;
+        }
+
+        UpdateBannerText.Text = $"AirronExile {latestTag} is available. Click Update Now to install it automatically.";
+        UpdateBanner.Visibility = Visibility.Visible;
+    }
+
+    private async Task<bool> ApplySelfUpdateAsync()
+    {
+        if (_selfUpdateRunning) return false;
+        _selfUpdateRunning = true;
+        try
+        {
+            var progress = new Progress<string>(msg =>
+            {
+                UpdateBannerText.Text = msg;
+                SetStatus(msg);
+            });
+            var (launched, message) = await SelfUpdateService.DownloadAndApplyAsync(_updateExeUrl, _updateLatestTag, progress);
+            SetStatus(message);
+            if (launched)
+            {
+                _isRealExit = true;
+                System.Windows.Application.Current.Shutdown();
+                return true;
+            }
+
+            UpdateBannerText.Text = $"{message} AirronExile {_updateLatestTag} is available.";
+            UpdateBanner.Visibility = Visibility.Visible;
+            return false;
+        }
+        finally
+        {
+            _selfUpdateRunning = false;
         }
     }
 
@@ -513,7 +557,24 @@ public partial class MainWindow : Window
         SetStatus(msg);
     }
 
-    private void DownloadUpdateButton_Click(object sender, RoutedEventArgs e) => GameLauncherService.OpenUrl(_updateDownloadUrl);
+    private async void DownloadUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelfUpdateService.CanSelfUpdate() && !string.IsNullOrWhiteSpace(_updateExeUrl))
+        {
+            await ApplySelfUpdateAsync();
+            return;
+        }
+        GameLauncherService.OpenUrl(_updateDownloadUrl);
+    }
+
+    private void AutoUpdateCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.AutoUpdateOnStartup = AutoUpdateCheckBox.IsChecked == true;
+        GameLauncherService.SaveSettings(_settings);
+        SetStatus(_settings.AutoUpdateOnStartup
+            ? "Auto-update on startup is ON. New versions install and relaunch automatically."
+            : "Auto-update on startup is OFF. Use Update Now on the banner when a new version is available.");
+    }
 
     private async void SyncManifestButton_Click(object sender, RoutedEventArgs e) => await SyncManifestAsync();
 

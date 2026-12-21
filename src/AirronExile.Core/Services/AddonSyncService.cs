@@ -41,14 +41,14 @@ public sealed class AddonSyncService
         return CreateDefaultManifest();
     }
 
-    public async Task<(bool UpdateAvailable, string LatestTag, string DownloadUrl)> CheckAppUpdateAsync(
+    public async Task<(bool UpdateAvailable, string LatestTag, string DownloadUrl, string ExeDownloadUrl)> CheckAppUpdateAsync(
         string currentVersion,
         CancellationToken ct = default)
     {
         try
         {
             using var resp = await _http.GetAsync(LatestReleaseApiUrl, ct);
-            if (!resp.IsSuccessStatusCode) return (false, currentVersion, string.Empty);
+            if (!resp.IsSuccessStatusCode) return (false, currentVersion, string.Empty, string.Empty);
 
             await using var stream = await resp.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
@@ -56,7 +56,20 @@ public sealed class AddonSyncService
 
             string tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
             string htmlUrl = root.TryGetProperty("html_url", out var h) ? h.GetString() ?? "" : "";
-            if (string.IsNullOrWhiteSpace(tag)) return (false, currentVersion, htmlUrl);
+            if (string.IsNullOrWhiteSpace(tag)) return (false, currentVersion, htmlUrl, string.Empty);
+
+            string exeUrl = string.Empty;
+            if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var asset in assets.EnumerateArray())
+                {
+                    string assetName = asset.TryGetProperty("name", out var an) ? an.GetString() ?? "" : "";
+                    if (string.Equals(assetName, "AirronExile.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        exeUrl = asset.TryGetProperty("browser_download_url", out var au) ? au.GetString() ?? "" : "";
+                    }
+                }
+            }
 
             string cleanLatest = tag.TrimStart('v', 'V');
             string cleanCurrent = currentVersion.TrimStart('v', 'V');
@@ -65,14 +78,14 @@ public sealed class AddonSyncService
                 Version.TryParse(cleanCurrent, out var curVer) &&
                 latestVer > curVer)
             {
-                return (true, tag, htmlUrl);
+                return (true, tag, htmlUrl, exeUrl);
             }
 
-            return (false, tag, htmlUrl);
+            return (false, tag, htmlUrl, exeUrl);
         }
         catch
         {
-            return (false, currentVersion, string.Empty);
+            return (false, currentVersion, string.Empty, string.Empty);
         }
     }
 
@@ -104,7 +117,7 @@ public sealed class AddonSyncService
                 Id = "airronexile-highvalue-filter",
                 Name = "AirronExile 7-Tier Price-Bracket Loot Filter",
                 Description = "Deep live-economy PoE2 .filter powered by poe.ninja + poe2scout (500+ live uniques, currencies, omens, runes, soul cores, tiered rares, uncut gems, chancing & iLvl 82+ crafting bases).",
-                Version = "1.2.1",
+                Version = "1.2.2",
                 Kind = "builtin",
                 FileName = LootFilterGenerator.DefaultFilterFileName,
                 DownloadUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/addons-latest/{LootFilterGenerator.DefaultFilterFileName}",
@@ -115,7 +128,7 @@ public sealed class AddonSyncService
                 Id = "airronexile-price-overlay",
                 Name = "AirronExile Non-Activating Price Overlay & F8 Legend Bar",
                 Description = "Hover any item in PoE2 and press Ctrl+C (auto-clipboard) or Ctrl+D for instant live pricing (all uniques, currencies, chancing & crafting bases, tiered rares) + toggleable F8 Mini Color-to-Price Bar.",
-                Version = "1.2.1",
+                Version = "1.2.2",
                 Kind = "builtin",
                 TosSafeNote = "External non-activating clipboard overlay (no memory reading or DLL injection)"
             },

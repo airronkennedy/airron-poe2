@@ -98,7 +98,8 @@ public sealed class LootFilterGeneratorTests
         int t2Idx = result.FilterContent.IndexOf("# [SECTION 3] TIER 2: 1-5 DIV", StringComparison.Ordinal);
         string t1Section = result.FilterContent[t1Idx..t2Idx];
         Assert.Contains("Utility Belt", t1Section);
-    
+    }
+
     [Fact]
     public void UniqueMapBasesAreTieredByLivePrice()
     {

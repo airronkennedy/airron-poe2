@@ -150,7 +150,7 @@ public static class LootFilterGenerator
 
         // Header comment (zero emojis, clean ASCII)
         sb.AppendLine("# ============================================================================");
-        sb.AppendLine("# AirronExile v1.2.1 - 7-Tier Price-Bracket Loot Filter for Path of Exile 2");
+        sb.AppendLine("# AirronExile v1.2.2 - 7-Tier Price-Bracket Loot Filter for Path of Exile 2");
         sb.AppendLine($"# League:      {snapshot.League}");
         sb.AppendLine($"# Strictness:  {strictness}");
         sb.AppendLine($"# Economy:     {snapshot.Source} (1 Divine = {snapshot.DivineToExaltedRate:0.#} Exalted)");

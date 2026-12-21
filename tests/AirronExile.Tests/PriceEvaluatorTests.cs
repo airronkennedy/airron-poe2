@@ -138,7 +138,8 @@ public sealed class PriceEvaluatorTests
         Assert.Equal(500.0, conv.Exalted, 1);
         Assert.Equal(40.0, conv.Chaos, 1);
         Assert.Equal("~b/o 1.8 divine", conv.FastSellNote);
-    
+    }
+
     [Fact]
     public void PricesIdentifiedUniqueMapFromLiveUniqueFeed()
     {

@@ -26,3 +26,11 @@ AirronExile is built to stay strictly within Grinding Gear Games' rules:
 - **Auto-Clipboard Mode (`Ctrl+C`):** Passively listens to clipboard updates via `AddClipboardFormatListener` so pressing PoE2's built-in `Ctrl+C` immediately pops up the price card beside your cursor.
 - **1-Click Setup + Visual Filter Color Key:** Sync prices, install the loot filter, and start the overlay in one click, with an in-app color key showing every drop tier.
 - **Fast Sell `~b/o` Copy + Rare Sell Advisor + Make Exalted Tab:** Instant ~92% fast-sell stash notes, Rare item sell advice (`PRICE CHECK ON TRADE2`, `LIST IN DUMP TAB`, `LIKELY VENDOR`), Live High-Value Drop Watchlist with 7d trends, Instant Currency Converter, and Session Loot & Sell Log.
+
+## Automatic Updates (v1.2.2)
+
+Starting with v1.2.2, AirronExile updates itself. On startup it checks GitHub Releases, downloads the new AirronExile.exe to your Temp folder, checks it downloaded cleanly, replaces the running AirronExile.exe in place, and relaunches the new version. You do not need to download it by hand again.
+
+You can turn this off with the "Auto-Update App on Startup" checkbox in the Mods & Addons tab. When it is off, the update banner shows an "Update Now" button that runs the same in-place update.
+
+Versions before v1.2.2 do not have the self-updater, so you need to download AirronExile.exe one last time to get v1.2.2.
