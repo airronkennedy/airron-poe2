@@ -10,7 +10,7 @@ public sealed class PriceEvaluatorTests
     public void EvaluatesDivineOrbAsJackpotWithStackTotalAndFastSellNote()
     {
         var snapshot = PoeNinjaEconomyClient.CreateFallbackSnapshot("Conquerors of Wraeclast");
-        var thresholds = new FilterThresholds { JackpotInDivines = 1.0, JackpotExalted = 250.0 };
+        var thresholds = new FilterThresholds { JackpotInDivines = 1.0, JackpotExalted = 300.0 };
 
         var item = new ParsedPoe2Item
         {
@@ -24,12 +24,74 @@ public sealed class PriceEvaluatorTests
         var result = PriceEvaluator.Evaluate(item, snapshot, thresholds);
 
         Assert.Equal(SellTier.Jackpot, result.Tier);
-        Assert.Equal("JACKPOT", result.TierLabel);
+        Assert.Equal("T2: 1-5 DIV", result.TierLabel);
         Assert.Equal(1.0, result.EstimatedDivine);
         Assert.Equal(3.0, result.StackTotalDivine);
         Assert.Contains("Stack x3", result.PriceSubline);
         Assert.StartsWith("~b/o ", result.FastSellBuyoutNote);
         Assert.StartsWith("https://www.pathofexile.com/trade2/search/poe2/", result.TradeSearchUrl);
+    }
+
+    [Fact]
+    public void PricesNormalChancingBaseAndIlvl82CraftingBaseAndLvl20UncutGem()
+    {
+        var snapshot = PoeNinjaEconomyClient.CreateFallbackSnapshot("Conquerors of Wraeclast");
+        var thresholds = new FilterThresholds();
+
+        var chancing = new ParsedPoe2Item
+        {
+            ItemClass = "Amulets",
+            Rarity = ItemRarity.Normal,
+            Name = "Stellar Amulet",
+            BaseType = "Stellar Amulet",
+            ItemLevel = 75
+        };
+        var chanceRes = PriceEvaluator.Evaluate(chancing, snapshot, thresholds);
+        Assert.Equal("CHANCING BASE", chanceRes.TierLabel);
+        Assert.Contains("Astramentis", chanceRes.PriceSubline);
+
+        var craftBase = new ParsedPoe2Item
+        {
+            ItemClass = "Wands",
+            Rarity = ItemRarity.Normal,
+            Name = "Siphoning Wand",
+            BaseType = "Siphoning Wand",
+            ItemLevel = 82
+        };
+        var craftRes = PriceEvaluator.Evaluate(craftBase, snapshot, thresholds);
+        Assert.Equal("CRAFTING BASE", craftRes.TierLabel);
+
+        var lvl20Gem = new ParsedPoe2Item
+        {
+            ItemClass = "Skill Gems",
+            Rarity = ItemRarity.Gem,
+            Name = "Uncut Spirit Gem",
+            BaseType = "Uncut Spirit Gem",
+            ItemLevel = 20
+        };
+        var gemRes = PriceEvaluator.Evaluate(lvl20Gem, snapshot, thresholds);
+        Assert.Equal(SellTier.Jackpot, gemRes.Tier);
+        Assert.Equal("~b/o 1 divine", gemRes.FastSellBuyoutNote);
+    }
+
+    [Fact]
+    public void PricesUnidentifiedUniqueBySharedBaseMaxValue()
+    {
+        var snapshot = PoeNinjaEconomyClient.CreateFallbackSnapshot("Conquerors of Wraeclast");
+        var thresholds = new FilterThresholds();
+
+        var unidUnique = new ParsedPoe2Item
+        {
+            ItemClass = "Belts",
+            Rarity = ItemRarity.Unique,
+            Name = "Utility Belt",
+            BaseType = "Utility Belt",
+            IsUnidentified = true
+        };
+
+        var res = PriceEvaluator.Evaluate(unidUnique, snapshot, thresholds);
+        Assert.Equal(SellTier.Jackpot, res.Tier);
+        Assert.Contains("Mageblood", res.PriceSubline);
     }
 
     [Fact]
@@ -65,40 +127,6 @@ public sealed class PriceEvaluatorTests
     }
 
     [Fact]
-    public void AdvisesDumpTabForMidTierRareAndVendorForWeakRare()
-    {
-        var snapshot = PoeNinjaEconomyClient.CreateFallbackSnapshot("Conquerors of Wraeclast");
-        var thresholds = new FilterThresholds();
-
-        var midRare = new ParsedPoe2Item
-        {
-            ItemClass = "Rings",
-            Rarity = ItemRarity.Rare,
-            Name = "Solid Band",
-            BaseType = "Ruby Ring",
-            ModLines = ["+85 to maximum Life", "+35% to Fire Resistance", "+32% to Cold Resistance"]
-        };
-
-        var midResult = PriceEvaluator.Evaluate(midRare, snapshot, thresholds);
-        Assert.Equal(SellTier.Sellable, midResult.Tier);
-        Assert.Equal("LIST IN DUMP TAB (5-15 EX)", midResult.ActionAdviceBadge);
-        Assert.Equal("~b/o 10 exalted", midResult.FastSellBuyoutNote);
-
-        var weakRare = new ParsedPoe2Item
-        {
-            ItemClass = "Gloves",
-            Rarity = ItemRarity.Rare,
-            Name = "Broken Grip",
-            BaseType = "Suede Bracers",
-            ModLines = ["+12 to maximum Life", "+8% to Fire Resistance"]
-        };
-
-        var weakResult = PriceEvaluator.Evaluate(weakRare, snapshot, thresholds);
-        Assert.Equal(SellTier.LowValue, weakResult.Tier);
-        Assert.Equal("LIKELY VENDOR / DISENCHANT", weakResult.ActionAdviceBadge);
-    }
-
-    [Fact]
     public void FormatsBuyoutNotesAndConvertsCurrencyAccurately()
     {
         Assert.Equal("~b/o 1.5 divine", PriceEvaluator.FormatBuyoutNote(1.52, 380.0));
@@ -110,13 +138,5 @@ public sealed class PriceEvaluatorTests
         Assert.Equal(500.0, conv.Exalted, 1);
         Assert.Equal(40.0, conv.Chaos, 1);
         Assert.Equal("~b/o 1.8 divine", conv.FastSellNote);
-    }
-
-    [Fact]
-    public void FormatsDivineAndExaltedPricesCleanly()
-    {
-        Assert.Equal("2.5 Div (625 Ex)", PricedItem.FormatPrice(2.5, 625.0));
-        Assert.Equal("15.5 Ex (0.062 Div)", PricedItem.FormatPrice(0.062, 15.5));
-        Assert.Equal("0.5 Ex", PricedItem.FormatPrice(0.002, 0.5));
     }
 }

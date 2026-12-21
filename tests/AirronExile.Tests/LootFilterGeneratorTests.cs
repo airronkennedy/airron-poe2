@@ -22,7 +22,7 @@ public sealed class LootFilterGeneratorTests
     [InlineData(FilterStrictness.SemiStrict)]
     [InlineData(FilterStrictness.Strict)]
     [InlineData(FilterStrictness.UberStrict)]
-    public void GeneratesValidPoe2FilterWithZeroEmojis(FilterStrictness strictness)
+    public void GeneratesValid7TierPoe2FilterWithZeroEmojis(FilterStrictness strictness)
     {
         var snapshot = PoeNinjaEconomyClient.CreateFallbackSnapshot("Conquerors of Wraeclast");
         var thresholds = new FilterThresholds();
@@ -30,13 +30,25 @@ public sealed class LootFilterGeneratorTests
         var result = LootFilterGenerator.Generate(snapshot, strictness, thresholds);
 
         Assert.NotEmpty(result.FilterContent);
-        Assert.True(result.JackpotCount >= 3);
-        Assert.True(result.TotalRuleBlocks >= 15);
-        Assert.Contains("Divine Orb", result.FilterContent);
+        Assert.True(result.Tier1Count >= 2);
+        Assert.True(result.Tier2Count >= 1);
+        Assert.True(result.UniqueBasesTieredCount >= 8);
+        Assert.True(result.ChancingBasesCount >= 9);
+        Assert.True(result.TotalRuleBlocks >= 22);
+
+        // Verify key 7-tier & PoE2-specific sections exist
         Assert.Contains("Mirror of Kalandra", result.FilterContent);
+        Assert.Contains("Divine Orb", result.FilterContent);
+        Assert.Contains("UnidentifiedItemTier >= 4", result.FilterContent);
+        Assert.Contains("UnidentifiedItemTier >= 3", result.FilterContent);
+        Assert.Contains("BaseType \"Uncut Skill Gem\" \"Uncut Spirit Gem\"", result.FilterContent);
+        Assert.Contains("ItemLevel >= 20", result.FilterContent);
+        Assert.Contains("ItemLevel >= 82", result.FilterContent);
+        Assert.Contains("Stellar Amulet", result.FilterContent);
         Assert.Contains("Class == \"Waystones\"", result.FilterContent);
         Assert.Contains("Class == \"Pinnacle Keys\" \"Vault Keys\"", result.FilterContent);
 
+        // Verify zero emojis
         Assert.False(result.FilterContent.Any(char.IsSurrogate));
 
         foreach (string rawLine in result.FilterContent.Split('\n'))
@@ -63,5 +75,28 @@ public sealed class LootFilterGeneratorTests
                 Assert.True(m.Success, $"Invalid PlayAlertSound line: {line}");
             }
         }
+    }
+
+    [Fact]
+    public void SharedUniqueBaseUsesHighestValueChaseTier()
+    {
+        var snapshot = PoeNinjaEconomyClient.CreateFallbackSnapshot("Conquerors of Wraeclast");
+        // Add a cheap 1-Ex unique sharing "Utility Belt" with Mageblood (450 Div)
+        snapshot.Items.Add(new PricedItem
+        {
+            Name = "Cheap Utility Belt",
+            BaseType = "Utility Belt",
+            Category = "Unique (Accessory)",
+            DivineValue = 0.003,
+            ExaltedValue = 1.0
+        });
+
+        var result = LootFilterGenerator.Generate(snapshot, FilterStrictness.SemiStrict, new FilterThresholds());
+
+        // Utility Belt must appear under TIER 1 (5+ DIV), not demoted to TIER 6
+        int t1Idx = result.FilterContent.IndexOf("# [SECTION 2] TIER 1: 5+ DIV", StringComparison.Ordinal);
+        int t2Idx = result.FilterContent.IndexOf("# [SECTION 3] TIER 2: 1-5 DIV", StringComparison.Ordinal);
+        string t1Section = result.FilterContent[t1Idx..t2Idx];
+        Assert.Contains("Utility Belt", t1Section);
     }
 }

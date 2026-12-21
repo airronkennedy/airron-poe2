@@ -7,8 +7,9 @@ public sealed class PoeNinjaEconomyClient
 {
     private const string IndexStateUrl = "https://poe.ninja/poe2/api/data/index-state";
     private const string ExchangeOverviewUrlTemplate = "https://poe.ninja/poe2/api/economy/exchange/current/overview?league={0}&type={1}";
+    private const string Poe2ScoutUniqueUrlTemplate = "https://api.poe2scout.com/poe2/Leagues/{0}/Uniques/ByCategory?category={1}&page={2}&perPage=100&referenceCurrency=exalted";
 
-    private static readonly string[] ActiveCategories =
+    private static readonly string[] ActiveExchangeCategories =
     [
         "Currency",
         "Fragments",
@@ -25,6 +26,16 @@ public sealed class PoeNinjaEconomyClient
         "Idols"
     ];
 
+    private static readonly string[] UniqueCategories =
+    [
+        "accessory",
+        "weapon",
+        "armour",
+        "flask",
+        "jewel",
+        "sanctum"
+    ];
+
     private readonly HttpClient _http;
 
     public PoeNinjaEconomyClient(HttpClient? httpClient = null)
@@ -35,7 +46,7 @@ public sealed class PoeNinjaEconomyClient
     public static HttpClient CreateDefaultHttpClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("AirronExile/1.0 (+https://github.com/airronkennedy/airron-poe2)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("AirronExile/1.2 (+https://github.com/airronkennedy/airron-poe2)");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         return client;
     }
@@ -87,12 +98,12 @@ public sealed class PoeNinjaEconomyClient
         int succeededCategories = 0;
 
         using var gate = new SemaphoreSlim(4, 4);
-        var tasks = ActiveCategories.Select(async category =>
+        var exchangeTasks = ActiveExchangeCategories.Select(async category =>
         {
             await gate.WaitAsync(ct);
             try
             {
-                return await FetchCategoryAsync(targetLeague, category, ct);
+                return await FetchExchangeCategoryAsync(targetLeague, category, ct);
             }
             catch
             {
@@ -104,9 +115,9 @@ public sealed class PoeNinjaEconomyClient
             }
         }).ToArray();
 
-        var results = await Task.WhenAll(tasks);
+        var exchangeResults = await Task.WhenAll(exchangeTasks);
 
-        foreach (var result in results)
+        foreach (var result in exchangeResults)
         {
             if (result is null) continue;
             succeededCategories++;
@@ -127,15 +138,38 @@ public sealed class PoeNinjaEconomyClient
             return CreateFallbackSnapshot(targetLeague);
         }
 
-        if (divToEx <= 0) divToEx = 250.0;
+        if (divToEx <= 0) divToEx = 300.0;
         if (divToChaos <= 0) divToChaos = 22.0;
 
-        // Ensure core benchmark currencies exist with accurate rates
         EnsureBenchmarkItem(allItems, "divine", "Divine Orb", "Currency", 1.0, divToEx, divToChaos);
         EnsureBenchmarkItem(allItems, "exalted", "Exalted Orb", "Currency", 1.0 / divToEx, 1.0, divToChaos / divToEx);
         EnsureBenchmarkItem(allItems, "chaos", "Chaos Orb", "Currency", 1.0 / divToChaos, divToEx / divToChaos, 1.0);
 
-        // Merge curated high-value PoE2 chase uniques (marked as estimated fallback if not in exchange API)
+        // Fetch live PoE2 Uniques from api.poe2scout.com across all 6 categories
+        int liveUniques = 0;
+        try
+        {
+            var liveUniqueList = await FetchAllLiveUniquesAsync(targetLeague, divToEx, divToChaos, ct);
+            foreach (var u in liveUniqueList)
+            {
+                liveUniques++;
+                string key = $"unique:{u.Name}";
+                if (!allItems.ContainsKey(u.Name))
+                {
+                    allItems[u.Name] = u;
+                }
+                else if (!allItems.ContainsKey(key))
+                {
+                    allItems[key] = u;
+                }
+            }
+        }
+        catch
+        {
+            // Fall through to curated fallback uniques below
+        }
+
+        // Fill any missing curated iconic chase uniques if poe2scout missed them or was unreachable
         foreach (var unique in GetCuratedHighValueUniques(divToEx, divToChaos))
         {
             if (!allItems.ContainsKey(unique.Name))
@@ -146,22 +180,134 @@ public sealed class PoeNinjaEconomyClient
 
         var sorted = allItems.Values
             .OrderByDescending(i => i.DivineValue)
-            .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(i => i.Name, StringComparison.OrdinalIgnoreCase)
             .ToList();
+
+        string sourceLabel = liveUniques > 0
+            ? $"poe.ninja + poe2scout ({liveUniques} live uniques)"
+            : "poe.ninja (PoE2 Live)";
 
         return new EconomySnapshot
         {
             League = targetLeague,
-            Source = "poe.ninja (PoE2 Live)",
+            Source = sourceLabel,
             SyncedAtUtc = DateTimeOffset.UtcNow,
             DivineToExaltedRate = divToEx,
             DivineToChaosRate = divToChaos,
+            LiveUniqueCount = liveUniques,
             IsFallback = false,
             Items = sorted
         };
     }
 
-    private async Task<CategoryResult?> FetchCategoryAsync(string league, string category, CancellationToken ct)
+    private async Task<List<PricedItem>> FetchAllLiveUniquesAsync(
+        string league,
+        double divToEx,
+        double divToChaos,
+        CancellationToken ct)
+    {
+        var results = new List<PricedItem>();
+        using var gate = new SemaphoreSlim(3, 3);
+
+        var catTasks = UniqueCategories.Select(async cat =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                return await FetchUniqueCategoryAllPagesAsync(league, cat, divToEx, divToChaos, ct);
+            }
+            catch
+            {
+                return new List<PricedItem>();
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }).ToArray();
+
+        var catLists = await Task.WhenAll(catTasks);
+        foreach (var list in catLists)
+        {
+            results.AddRange(list);
+        }
+        return results;
+    }
+
+    private async Task<List<PricedItem>> FetchUniqueCategoryAllPagesAsync(
+        string league,
+        string category,
+        double divToEx,
+        double divToChaos,
+        CancellationToken ct)
+    {
+        var items = new List<PricedItem>();
+        int page = 1;
+        int totalPages = 1;
+
+        while (page <= totalPages && page <= 5)
+        {
+            string url = string.Format(Poe2ScoutUniqueUrlTemplate, Uri.EscapeDataString(league), Uri.EscapeDataString(category), page);
+            using var resp = await _http.GetAsync(url, ct);
+            if (!resp.IsSuccessStatusCode) break;
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var root = doc.RootElement;
+
+            if (root.TryGetProperty("Pages", out var pagesProp) && pagesProp.TryGetInt32(out int p))
+            {
+                totalPages = p;
+            }
+
+            if (root.TryGetProperty("Items", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in arr.EnumerateArray())
+                {
+                    string name = el.TryGetProperty("Name", out var nP) ? nP.GetString() ?? "" : "";
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+
+                    string baseType = el.TryGetProperty("Type", out var tP) ? tP.GetString() ?? "" : "";
+                    if (string.IsNullOrWhiteSpace(baseType) &&
+                        el.TryGetProperty("ItemMetadata", out var meta) &&
+                        meta.ValueKind == JsonValueKind.Object &&
+                        meta.TryGetProperty("base_type", out var btP))
+                    {
+                        baseType = btP.GetString() ?? "";
+                    }
+
+                    double exPrice = 0;
+                    if (el.TryGetProperty("CurrentPrice", out var cpP) && cpP.ValueKind == JsonValueKind.Number)
+                    {
+                        cpP.TryGetDouble(out exPrice);
+                    }
+                    if (exPrice <= 0) continue;
+
+                    bool isChanceable = el.TryGetProperty("IsChanceable", out var chP) && chP.ValueKind == JsonValueKind.True;
+                    double divVal = exPrice / divToEx;
+
+                    items.Add(new PricedItem
+                    {
+                        Id = $"unique-{name.ToLowerInvariant().Replace(" ", "-")}",
+                        Name = name,
+                        BaseType = baseType,
+                        Category = $"Unique ({Capitalize(category)})",
+                        DivineValue = divVal,
+                        ExaltedValue = exPrice,
+                        ChaosValue = divVal * divToChaos,
+                        IsChanceable = isChanceable,
+                        IsEstimatedFallback = false
+                    });
+                }
+            }
+
+            page++;
+        }
+
+        return items;
+    }
+
+    private async Task<CategoryResult?> FetchExchangeCategoryAsync(string league, string category, CancellationToken ct)
     {
         string url = string.Format(ExchangeOverviewUrlTemplate, Uri.EscapeDataString(league), Uri.EscapeDataString(category));
         using var resp = await _http.GetAsync(url, ct);
@@ -181,7 +327,7 @@ public sealed class PoeNinjaEconomyClient
                 chaosRate = chVal;
         }
 
-        double effectiveExRate = exRate > 0 ? exRate : 250.0;
+        double effectiveExRate = exRate > 0 ? exRate : 300.0;
         double effectiveChaosRate = chaosRate > 0 ? chaosRate : 22.0;
 
         var metaById = new Dictionary<string, (string Name, string Cat)>(StringComparer.OrdinalIgnoreCase);
@@ -223,6 +369,7 @@ public sealed class PoeNinjaEconomyClient
                 {
                     Id = id,
                     Name = meta.Name,
+                    BaseType = meta.Name,
                     Category = meta.Cat,
                     DivineValue = divVal,
                     ExaltedValue = divVal * effectiveExRate,
@@ -252,6 +399,7 @@ public sealed class PoeNinjaEconomyClient
             {
                 Id = id,
                 Name = name,
+                BaseType = name,
                 Category = category,
                 DivineValue = divVal,
                 ExaltedValue = exVal,
@@ -259,6 +407,9 @@ public sealed class PoeNinjaEconomyClient
             };
         }
     }
+
+    private static string Capitalize(string s) =>
+        string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
     public static List<LeagueInfo> GetDefaultLeagues() =>
     [
@@ -270,33 +421,33 @@ public sealed class PoeNinjaEconomyClient
 
     public static EconomySnapshot CreateFallbackSnapshot(string league)
     {
-        const double divToEx = 250.0;
+        const double divToEx = 300.0;
         const double divToChaos = 22.0;
 
         var items = new List<PricedItem>
         {
-            FallbackItem("Mirror of Kalandra", "Currency", 1200.0, divToEx, divToChaos),
-            FallbackItem("Hinekora's Lock", "Currency", 300.0, divToEx, divToChaos),
-            FallbackItem("Perfect Exalted Orb", "Currency", 2.0, divToEx, divToChaos),
-            FallbackItem("Fracturing Orb", "Currency", 1.7, divToEx, divToChaos),
-            FallbackItem("Perfect Chaos Orb", "Currency", 1.6, divToEx, divToChaos),
-            FallbackItem("Divine Orb", "Currency", 1.0, divToEx, divToChaos),
-            FallbackItem("Perfect Jeweller's Orb", "Currency", 0.65, divToEx, divToChaos),
-            FallbackItem("Orb of Annulment", "Currency", 0.16, divToEx, divToChaos),
-            FallbackItem("Orb of Chance", "Currency", 0.08, divToEx, divToChaos),
-            FallbackItem("Greater Jeweller's Orb", "Currency", 0.06, divToEx, divToChaos),
-            FallbackItem("Chaos Orb", "Currency", 1.0 / divToChaos, divToEx, divToChaos),
-            FallbackItem("Gemcutter's Prism", "Currency", 0.03, divToEx, divToChaos),
-            FallbackItem("Vaal Orb", "Currency", 0.015, divToEx, divToChaos),
-            FallbackItem("Exalted Orb", "Currency", 1.0 / divToEx, divToEx, divToChaos),
-            FallbackItem("An Audience with the King", "Fragments", 4.5, divToEx, divToChaos),
-            FallbackItem("Omen of Whittling", "Ritual", 12.0, divToEx, divToChaos),
-            FallbackItem("Omen of Sinistral Erasure", "Ritual", 8.0, divToEx, divToChaos),
-            FallbackItem("Omen of Dextral Erasure", "Ritual", 8.0, divToEx, divToChaos),
-            FallbackItem("Omen of Sinistral Annulment", "Ritual", 6.0, divToEx, divToChaos),
-            FallbackItem("Omen of Dextral Annulment", "Ritual", 6.0, divToEx, divToChaos),
-            FallbackItem("Soul Core of Azcapa", "SoulCores", 1.2, divToEx, divToChaos),
-            FallbackItem("Soul Core of Citaqualotl", "SoulCores", 0.4, divToEx, divToChaos)
+            FallbackItem("Mirror of Kalandra", "Mirror of Kalandra", "Currency", 1200.0, divToEx, divToChaos),
+            FallbackItem("Hinekora's Lock", "Hinekora's Lock", "Currency", 300.0, divToEx, divToChaos),
+            FallbackItem("Perfect Exalted Orb", "Perfect Exalted Orb", "Currency", 2.0, divToEx, divToChaos),
+            FallbackItem("Fracturing Orb", "Fracturing Orb", "Currency", 1.7, divToEx, divToChaos),
+            FallbackItem("Perfect Chaos Orb", "Perfect Chaos Orb", "Currency", 1.6, divToEx, divToChaos),
+            FallbackItem("Divine Orb", "Divine Orb", "Currency", 1.0, divToEx, divToChaos),
+            FallbackItem("Perfect Jeweller's Orb", "Perfect Jeweller's Orb", "Currency", 0.65, divToEx, divToChaos),
+            FallbackItem("Orb of Annulment", "Orb of Annulment", "Currency", 0.16, divToEx, divToChaos),
+            FallbackItem("Orb of Chance", "Orb of Chance", "Currency", 0.08, divToEx, divToChaos),
+            FallbackItem("Greater Jeweller's Orb", "Greater Jeweller's Orb", "Currency", 0.06, divToEx, divToChaos),
+            FallbackItem("Chaos Orb", "Chaos Orb", "Currency", 1.0 / divToChaos, divToEx, divToChaos),
+            FallbackItem("Gemcutter's Prism", "Gemcutter's Prism", "Currency", 0.03, divToEx, divToChaos),
+            FallbackItem("Vaal Orb", "Vaal Orb", "Currency", 0.015, divToEx, divToChaos),
+            FallbackItem("Exalted Orb", "Exalted Orb", "Currency", 1.0 / divToEx, divToEx, divToChaos),
+            FallbackItem("An Audience with the King", "An Audience with the King", "Fragments", 4.5, divToEx, divToChaos),
+            FallbackItem("Omen of Whittling", "Omen of Whittling", "Ritual", 12.0, divToEx, divToChaos),
+            FallbackItem("Omen of Sinistral Erasure", "Omen of Sinistral Erasure", "Ritual", 8.0, divToEx, divToChaos),
+            FallbackItem("Omen of Dextral Erasure", "Omen of Dextral Erasure", "Ritual", 8.0, divToEx, divToChaos),
+            FallbackItem("Omen of Sinistral Annulment", "Omen of Sinistral Annulment", "Ritual", 6.0, divToEx, divToChaos),
+            FallbackItem("Omen of Dextral Annulment", "Omen of Dextral Annulment", "Ritual", 6.0, divToEx, divToChaos),
+            FallbackItem("Soul Core of Azcapa", "Soul Core of Azcapa", "SoulCores", 1.2, divToEx, divToChaos),
+            FallbackItem("Soul Core of Citaqualotl", "Soul Core of Citaqualotl", "SoulCores", 0.4, divToEx, divToChaos)
         };
 
         items.AddRange(GetCuratedHighValueUniques(divToEx, divToChaos));
@@ -308,6 +459,7 @@ public sealed class PoeNinjaEconomyClient
             SyncedAtUtc = DateTimeOffset.UtcNow,
             DivineToExaltedRate = divToEx,
             DivineToChaosRate = divToChaos,
+            LiveUniqueCount = 0,
             IsFallback = true,
             Items = items.OrderByDescending(i => i.DivineValue).ToList()
         };
@@ -315,31 +467,41 @@ public sealed class PoeNinjaEconomyClient
 
     private static List<PricedItem> GetCuratedHighValueUniques(double divToEx, double divToChaos) =>
     [
-        FallbackItem("Temporalis", "Unique", 180.0, divToEx, divToChaos),
-        FallbackItem("Astramentis", "Unique", 120.0, divToEx, divToChaos),
-        FallbackItem("Dream Fragments", "Unique", 65.0, divToEx, divToChaos),
-        FallbackItem("Headhunter", "Unique", 50.0, divToEx, divToChaos),
-        FallbackItem("Kalandra's Touch", "Unique", 45.0, divToEx, divToChaos),
-        FallbackItem("Original Sin", "Unique", 40.0, divToEx, divToChaos),
-        FallbackItem("Ingenuity", "Unique", 18.0, divToEx, divToChaos),
-        FallbackItem("Against the Darkness", "Unique", 12.0, divToEx, divToChaos),
-        FallbackItem("Controlled Metamorphosis", "Unique", 8.0, divToEx, divToChaos),
-        FallbackItem("Morior Invictus", "Unique", 6.0, divToEx, divToChaos),
-        FallbackItem("Hand of Wisdom and Action", "Unique", 4.0, divToEx, divToChaos),
-        FallbackItem("Melting Maelstrom", "Unique", 3.5, divToEx, divToChaos),
-        FallbackItem("The Adorned", "Unique", 10.0, divToEx, divToChaos),
-        FallbackItem("Rite of Passage", "Unique", 5.0, divToEx, divToChaos)
+        FallbackItem("Mageblood", "Utility Belt", "Unique (Accessory)", 450.0, divToEx, divToChaos, false),
+        FallbackItem("Temporalis", "Silk Robe", "Unique (Armour)", 180.0, divToEx, divToChaos, false),
+        FallbackItem("Astramentis", "Stellar Amulet", "Unique (Accessory)", 120.0, divToEx, divToChaos, true),
+        FallbackItem("Dream Fragments", "Sapphire Ring", "Unique (Accessory)", 65.0, divToEx, divToChaos, true),
+        FallbackItem("Headhunter", "Heavy Belt", "Unique (Accessory)", 50.0, divToEx, divToChaos, true),
+        FallbackItem("Kalandra's Touch", "Ring", "Unique (Accessory)", 45.0, divToEx, divToChaos, false),
+        FallbackItem("Original Sin", "Amethyst Ring", "Unique (Accessory)", 40.0, divToEx, divToChaos, false),
+        FallbackItem("Ingenuity", "Utility Belt", "Unique (Accessory)", 18.0, divToEx, divToChaos, false),
+        FallbackItem("Against the Darkness", "Time-Lost Diamond", "Unique (Jewel)", 12.0, divToEx, divToChaos, false),
+        FallbackItem("Controlled Metamorphosis", "Diamond", "Unique (Jewel)", 8.0, divToEx, divToChaos, false),
+        FallbackItem("Morior Invictus", "Grand Regalia", "Unique (Armour)", 6.0, divToEx, divToChaos, false),
+        FallbackItem("Hand of Wisdom and Action", "Furtive Wraps", "Unique (Armour)", 4.0, divToEx, divToChaos, false),
+        FallbackItem("Melting Maelstrom", "Ultimate Mana Flask", "Unique (Flask)", 3.5, divToEx, divToChaos, false),
+        FallbackItem("The Adorned", "Diamond", "Unique (Jewel)", 10.0, divToEx, divToChaos, false),
+        FallbackItem("Rite of Passage", "Golden Charm", "Unique (Flask)", 5.0, divToEx, divToChaos, false)
     ];
 
-    private static PricedItem FallbackItem(string name, string category, double divVal, double divToEx, double divToChaos) =>
+    private static PricedItem FallbackItem(
+        string name,
+        string baseType,
+        string category,
+        double divVal,
+        double divToEx,
+        double divToChaos,
+        bool isChanceable = false) =>
         new()
         {
             Id = name.ToLowerInvariant().Replace(" ", "-"),
             Name = name,
+            BaseType = baseType,
             Category = category,
             DivineValue = divVal,
             ExaltedValue = divVal * divToEx,
             ChaosValue = divVal * divToChaos,
+            IsChanceable = isChanceable,
             IsEstimatedFallback = true
         };
 

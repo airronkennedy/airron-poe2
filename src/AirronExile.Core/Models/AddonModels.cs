@@ -37,7 +37,7 @@ public sealed class AddonEntry
     public string Description { get; set; } = string.Empty;
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "1.1.0";
+    public string Version { get; set; } = "1.2.0";
 
     [JsonPropertyName("kind")]
     public string Kind { get; set; } = "builtin";
@@ -95,6 +95,9 @@ public sealed class AppSettings
 
     [JsonPropertyName("autoClipboardWatch")]
     public bool AutoClipboardWatch { get; set; } = true;
+
+    [JsonPropertyName("showLegendBar")]
+    public bool ShowLegendBar { get; set; } = false;
 
     [JsonPropertyName("overlayAutoHideSeconds")]
     public int OverlayAutoHideSeconds { get; set; } = 8;

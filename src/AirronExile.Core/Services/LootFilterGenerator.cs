@@ -7,7 +7,6 @@ public static class LootFilterGenerator
 {
     public const string DefaultFilterFileName = "AirronExile_HighValue.filter";
 
-    // Categories whose item names correspond directly to valid PoE2 BaseType names
     private static readonly HashSet<string> DirectBaseTypeCategories = new(StringComparer.OrdinalIgnoreCase)
     {
         "Currency",
@@ -23,62 +22,147 @@ public static class LootFilterGenerator
         "Idols"
     };
 
+    private static readonly string[] CoreChancingBases =
+    [
+        "Stellar Amulet",
+        "Heavy Belt",
+        "Utility Belt",
+        "Sapphire Ring",
+        "Emerald Ring",
+        "Pearl Ring",
+        "Amethyst Ring",
+        "Gold Amulet",
+        "Prismatic Ring"
+    ];
+
+    private static readonly string[] PrecursorTabletBases =
+    [
+        "Breach Tablet",
+        "Delirium Tablet",
+        "Expedition Tablet",
+        "Ritual Tablet",
+        "Overseer Tablet",
+        "Irradiated Tablet",
+        "Abyss Tablet",
+        "Temple Tablet"
+    ];
+
+    private static readonly string[] MetaCraftingBaseClasses =
+    [
+        "Amulets", "Rings", "Belts",
+        "Body Armours", "Boots", "Gloves", "Helmets",
+        "Bows", "Crossbows", "Quarterstaves", "Spears", "Staves",
+        "Wands", "Sceptres", "Foci", "Quivers", "Talismans"
+    ];
+
     public static FilterBuildResult Generate(
         EconomySnapshot snapshot,
         FilterStrictness strictness,
         FilterThresholds thresholds)
     {
-        var sb = new StringBuilder(16_384);
+        var sb = new StringBuilder(32_768);
         int blockCount = 0;
 
-        var jackpotItems = new List<string>();
-        var highValueItems = new List<string>();
-        var valuableItems = new List<string>();
-        var worthSellingItems = new List<string>();
+        // 6 active sell tiers for live Exchange items (Currency, Omens, Runes, Soul Cores, Fragments, Essences, Catalysts, Idols)
+        var t1Exchange = new List<string>(); // 5+ Div
+        var t2Exchange = new List<string>(); // 1-5 Div
+        var t3Exchange = new List<string>(); // 50-250+ Ex
+        var t4Exchange = new List<string>(); // 20-50 Ex
+        var t5Exchange = new List<string>(); // 5-20 Ex
+        var t6Exchange = new List<string>(); // 1-5 Ex
 
         foreach (var item in snapshot.Items)
         {
             if (string.IsNullOrWhiteSpace(item.Name)) continue;
             if (!DirectBaseTypeCategories.Contains(item.Category)) continue;
-            // Skip level-suffixed names or quotes that would break BaseType matching
             if (item.Name.Contains('(') || item.Name.Contains('"')) continue;
 
-            if (item.DivineValue >= thresholds.JackpotInDivines || item.ExaltedValue >= thresholds.JackpotExalted)
-            {
-                jackpotItems.Add(item.Name);
-            }
+            if (item.DivineValue >= thresholds.Tier1JackpotDivines)
+                t1Exchange.Add(item.Name);
+            else if (item.DivineValue >= thresholds.JackpotInDivines || item.ExaltedValue >= thresholds.JackpotExalted)
+                t2Exchange.Add(item.Name);
+            else if (item.ExaltedValue >= thresholds.Tier3BigTicketExalted)
+                t3Exchange.Add(item.Name);
             else if (item.ExaltedValue >= thresholds.HighValueExalted)
-            {
-                highValueItems.Add(item.Name);
-            }
+                t4Exchange.Add(item.Name);
             else if (item.ExaltedValue >= thresholds.ValuableExalted)
-            {
-                valuableItems.Add(item.Name);
-            }
+                t5Exchange.Add(item.Name);
             else if (item.ExaltedValue >= thresholds.WorthSellingExalted)
+                t6Exchange.Add(item.Name);
+        }
+
+        // Guarantee iconic currencies
+        EnsureContains(t1Exchange, "Mirror of Kalandra");
+        EnsureContains(t1Exchange, "Hinekora's Lock");
+        EnsureContains(t2Exchange, "Divine Orb");
+
+        // Group ALL live Uniques by BaseType using MAX price on shared bases (chase-unique safe!)
+        var uniqueBaseMax = new Dictionary<string, (double MaxDiv, double MaxEx, bool AnyChanceable)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var u in snapshot.Items.Where(i => i.IsUnique && !string.IsNullOrWhiteSpace(i.BaseType)))
+        {
+            string bt = u.BaseType.Trim();
+            if (bt.Contains('"')) continue;
+
+            if (!uniqueBaseMax.TryGetValue(bt, out var cur))
             {
-                worthSellingItems.Add(item.Name);
+                uniqueBaseMax[bt] = (u.DivineValue, u.ExaltedValue, u.IsChanceable);
+            }
+            else
+            {
+                uniqueBaseMax[bt] = (
+                    Math.Max(cur.MaxDiv, u.DivineValue),
+                    Math.Max(cur.MaxEx, u.ExaltedValue),
+                    cur.AnyChanceable || u.IsChanceable);
             }
         }
 
-        // Always guarantee top iconic currencies in Jackpot even on custom thresholds
-        EnsureContains(jackpotItems, "Mirror of Kalandra");
-        EnsureContains(jackpotItems, "Hinekora's Lock");
-        EnsureContains(jackpotItems, "Divine Orb");
+        var t1UniqueBases = new List<string>();
+        var t2UniqueBases = new List<string>();
+        var t3UniqueBases = new List<string>();
+        var t4UniqueBases = new List<string>();
+        var t5UniqueBases = new List<string>();
+        var t6UniqueBases = new List<string>();
+        var chancingBases = new HashSet<string>(CoreChancingBases, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var kvp in uniqueBaseMax)
+        {
+            string bt = kvp.Key;
+            var (maxDiv, maxEx, anyChanceable) = kvp.Value;
+
+            if (anyChanceable && maxDiv >= 1.0)
+            {
+                chancingBases.Add(bt);
+            }
+
+            if (maxDiv >= thresholds.Tier1JackpotDivines)
+                t1UniqueBases.Add(bt);
+            else if (maxDiv >= thresholds.JackpotInDivines || maxEx >= thresholds.JackpotExalted)
+                t2UniqueBases.Add(bt);
+            else if (maxEx >= thresholds.Tier3BigTicketExalted)
+                t3UniqueBases.Add(bt);
+            else if (maxEx >= thresholds.HighValueExalted)
+                t4UniqueBases.Add(bt);
+            else if (maxEx >= thresholds.ValuableExalted)
+                t5UniqueBases.Add(bt);
+            else if (maxEx >= thresholds.WorthSellingExalted)
+                t6UniqueBases.Add(bt);
+        }
 
         // Header comment (zero emojis, clean ASCII)
         sb.AppendLine("# ============================================================================");
-        sb.AppendLine("# AirronExile High-Value Loot Filter for Path of Exile 2");
+        sb.AppendLine("# AirronExile v1.2.0 - 7-Tier Price-Bracket Loot Filter for Path of Exile 2");
         sb.AppendLine($"# League:      {snapshot.League}");
         sb.AppendLine($"# Strictness:  {strictness}");
         sb.AppendLine($"# Economy:     {snapshot.Source} (1 Divine = {snapshot.DivineToExaltedRate:0.#} Exalted)");
-        sb.AppendLine($"# Thresholds:  Jackpot >= {thresholds.JackpotInDivines:0.##} Div / {thresholds.JackpotExalted:0.#} Ex | High >= {thresholds.HighValueExalted:0.#} Ex | Valuable >= {thresholds.ValuableExalted:0.#} Ex | Sellable >= {thresholds.WorthSellingExalted:0.#} Ex");
+        sb.AppendLine("# Price Key:   T1 White/Red = 5+ Div | T2 Red = 1-5 Div | T3 Gold = 50+ Ex");
+        sb.AppendLine("#              T4 Amber = 20-50 Ex   | T5 Teal = 5-20 Ex | T6 Purple = 1-5 Ex");
+        sb.AppendLine("#              T7 Slate = Salvage/Bulk (<1 Ex)");
         sb.AppendLine($"# Generated:   {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
         sb.AppendLine("# 100% GGG ToS-safe standard .filter file. Select in Options -> Game -> Item Filter.");
         sb.AppendLine("# ============================================================================");
         sb.AppendLine();
 
-        // SECTION 1: QUEST & INSTANCE ITEMS (NEVER HIDE)
+        // SECTION 1: QUEST & INSTANCE ITEMS
         sb.AppendLine("# [SECTION 1] Quest & Instance Local Items");
         AppendBlock(sb, ref blockCount, "Show",
             "Class == \"Quest Items\" \"Instance Local Items\"",
@@ -88,207 +172,380 @@ public static class LootFilterGenerator
             "SetBackgroundColor 15 40 15 240",
             "PlayEffect Green");
 
-        // SECTION 2: LIVE ECONOMY HIGH-VALUE DROPS
-        sb.AppendLine("# [SECTION 2] Live Economy - Tier 1: JACKPOT");
-        if (jackpotItems.Count > 0)
-        {
-            AppendChunkedBaseTypeBlocks(sb, ref blockCount, jackpotItems,
-                "SetFontSize 45",
-                "SetTextColor 255 0 0 255",
-                "SetBorderColor 255 0 0 255",
-                "SetBackgroundColor 255 255 255 255",
-                "PlayAlertSound 6 300",
-                "PlayEffect Red",
-                "MinimapIcon 0 Red Star");
-        }
-
-        sb.AppendLine("# [SECTION 3] Live Economy - Tier 2: HIGH VALUE");
-        if (highValueItems.Count > 0)
-        {
-            AppendChunkedBaseTypeBlocks(sb, ref blockCount, highValueItems,
-                "SetFontSize 42",
-                "SetTextColor 255 215 80 255",
-                "SetBorderColor 255 180 0 255",
-                "SetBackgroundColor 55 32 0 250",
-                "PlayAlertSound 1 300",
-                "PlayEffect Orange",
-                "MinimapIcon 0 Orange Diamond");
-        }
-
-        sb.AppendLine("# [SECTION 4] Live Economy - Tier 3: VALUABLE");
-        if (valuableItems.Count > 0)
-        {
-            AppendChunkedBaseTypeBlocks(sb, ref blockCount, valuableItems,
-                "SetFontSize 38",
-                "SetTextColor 0 240 255 255",
-                "SetBorderColor 0 210 230 255",
-                "SetBackgroundColor 8 42 52 245",
-                "PlayAlertSound 2 240",
-                "PlayEffect Cyan",
-                "MinimapIcon 1 Cyan Circle");
-        }
-
-        sb.AppendLine("# [SECTION 5] Live Economy - Tier 4: WORTH SELLING");
-        if (worthSellingItems.Count > 0)
-        {
-            AppendChunkedBaseTypeBlocks(sb, ref blockCount, worthSellingItems,
-                "SetFontSize 35",
-                "SetTextColor 225 180 255 255",
-                "SetBorderColor 185 110 255 255",
-                "SetBackgroundColor 40 16 62 240",
-                "PlayAlertSound 3 180",
-                "PlayEffect Purple Temp",
-                "MinimapIcon 2 Purple Square");
-        }
-
-        // SECTION 6: PINNACLE KEYS, VAULT KEYS, OMENS, EXPEDITION LOGBOOKS
-        sb.AppendLine("# [SECTION 6] Pinnacle Keys, Vault Keys, Omens & Logbooks");
-        AppendBlock(sb, ref blockCount, "Show",
-            "Class == \"Pinnacle Keys\" \"Vault Keys\"",
-            "SetFontSize 44",
-            "SetTextColor 255 255 255 255",
-            "SetBorderColor 255 60 60 255",
-            "SetBackgroundColor 150 15 15 255",
+        // SECTION 2: TIER 1 - 5+ DIV / JACKPOT (WHITE BG, RED TEXT & BORDER, RED BEAM, RED STAR, SOUND 6)
+        sb.AppendLine("# [SECTION 2] TIER 1: 5+ DIV / JACKPOT");
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t1Exchange, null,
+            "SetFontSize 45",
+            "SetTextColor 255 0 0 255",
+            "SetBorderColor 255 0 0 255",
+            "SetBackgroundColor 255 255 255 255",
             "PlayAlertSound 6 300",
             "PlayEffect Red",
             "MinimapIcon 0 Red Star");
+
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t1UniqueBases, "Rarity Unique",
+            "SetFontSize 45",
+            "SetTextColor 255 0 0 255",
+            "SetBorderColor 255 0 0 255",
+            "SetBackgroundColor 255 255 255 255",
+            "PlayAlertSound 6 300",
+            "PlayEffect Red",
+            "MinimapIcon 0 Red Star");
+
+        // SECTION 3: TIER 2 - 1-5 DIV (BRIGHT RED BG, WHITE TEXT & BORDER, RED BEAM, RED STAR, SOUND 6)
+        sb.AppendLine("# [SECTION 3] TIER 2: 1-5 DIV (Divine Orbs, Lvl 20 Uncut Gems, 1-5 Div Drops)");
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t2Exchange, null,
+            "SetFontSize 44",
+            "SetTextColor 255 255 255 255",
+            "SetBorderColor 255 255 255 255",
+            "SetBackgroundColor 210 20 20 255",
+            "PlayAlertSound 6 300",
+            "PlayEffect Red",
+            "MinimapIcon 0 Red Star");
+
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t2UniqueBases, "Rarity Unique",
+            "SetFontSize 44",
+            "SetTextColor 255 255 255 255",
+            "SetBorderColor 255 255 255 255",
+            "SetBackgroundColor 210 20 20 255",
+            "PlayAlertSound 6 300",
+            "PlayEffect Red",
+            "MinimapIcon 0 Red Star");
+
+        // Level 20 Uncut Skill / Spirit Gems -> Tier 2 (1-5 Div)
+        AppendBlock(sb, ref blockCount, "Show",
+            "BaseType \"Uncut Skill Gem\" \"Uncut Spirit Gem\"",
+            "ItemLevel >= 20",
+            "SetFontSize 44",
+            "SetTextColor 255 255 255 255",
+            "SetBorderColor 255 255 255 255",
+            "SetBackgroundColor 210 20 20 255",
+            "PlayAlertSound 6 300",
+            "PlayEffect Red",
+            "MinimapIcon 0 Red Star");
+
+        // SECTION 4: TIER 3 - 50-250 EX (BRIGHT GOLD BG, BLACK TEXT, WHITE BORDER, ORANGE BEAM, ORANGE DIAMOND, SOUND 1)
+        sb.AppendLine("# [SECTION 4] TIER 3: 50-250 EX (Big-Ticket Drops & Pinnacle Keys)");
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t3Exchange, null,
+            "SetFontSize 42",
+            "SetTextColor 15 15 15 255",
+            "SetBorderColor 255 255 255 255",
+            "SetBackgroundColor 245 190 25 255",
+            "PlayAlertSound 1 300",
+            "PlayEffect Orange",
+            "MinimapIcon 0 Orange Diamond");
+
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t3UniqueBases, "Rarity Unique",
+            "SetFontSize 42",
+            "SetTextColor 15 15 15 255",
+            "SetBorderColor 255 255 255 255",
+            "SetBackgroundColor 245 190 25 255",
+            "PlayAlertSound 1 300",
+            "PlayEffect Orange",
+            "MinimapIcon 0 Orange Diamond");
+
+        AppendBlock(sb, ref blockCount, "Show",
+            "Class == \"Pinnacle Keys\" \"Vault Keys\"",
+            "SetFontSize 42",
+            "SetTextColor 15 15 15 255",
+            "SetBorderColor 255 255 255 255",
+            "SetBackgroundColor 245 190 25 255",
+            "PlayAlertSound 1 300",
+            "PlayEffect Orange",
+            "MinimapIcon 0 Orange Diamond");
+
+        // SECTION 5: TIER 4 - 20-50 EX (DARK AMBER BG, BRIGHT GOLD TEXT & BORDER, ORANGE BEAM, SOUND 1)
+        sb.AppendLine("# [SECTION 5] TIER 4: 20-50 EX (Mid-High Drops, Lvl 19 Uncut Gems, Omens & Logbooks)");
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t4Exchange, null,
+            "SetFontSize 40",
+            "SetTextColor 255 215 80 255",
+            "SetBorderColor 255 180 0 255",
+            "SetBackgroundColor 58 34 0 250",
+            "PlayAlertSound 1 260",
+            "PlayEffect Orange",
+            "MinimapIcon 1 Orange Diamond");
+
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t4UniqueBases, "Rarity Unique",
+            "SetFontSize 40",
+            "SetTextColor 255 215 80 255",
+            "SetBorderColor 255 180 0 255",
+            "SetBackgroundColor 58 34 0 250",
+            "PlayAlertSound 1 260",
+            "PlayEffect Orange",
+            "MinimapIcon 1 Orange Diamond");
+
+        AppendBlock(sb, ref blockCount, "Show",
+            "BaseType \"Uncut Skill Gem\" \"Uncut Spirit Gem\"",
+            "ItemLevel == 19",
+            "SetFontSize 40",
+            "SetTextColor 255 215 80 255",
+            "SetBorderColor 255 180 0 255",
+            "SetBackgroundColor 58 34 0 250",
+            "PlayAlertSound 1 260",
+            "PlayEffect Orange",
+            "MinimapIcon 1 Orange Diamond");
 
         AppendBlock(sb, ref blockCount, "Show",
             "Class == \"Omen\" \"Expedition Logbook\"",
             "SetFontSize 40",
             "SetTextColor 255 215 80 255",
-            "SetBorderColor 255 170 0 255",
-            "SetBackgroundColor 50 28 0 245",
+            "SetBorderColor 255 180 0 255",
+            "SetBackgroundColor 58 34 0 250",
             "PlayAlertSound 1 260",
             "PlayEffect Orange",
             "MinimapIcon 1 Orange Diamond");
 
-        // SECTION 7: UNIQUES (ALWAYS HIGHLIGHT SO YOU NEVER MISS A CHASE UNIQUE)
-        sb.AppendLine("# [SECTION 7] Unique Items");
-        AppendBlock(sb, ref blockCount, "Show",
-            "Rarity Unique",
-            "Class == \"Amulets\" \"Belts\" \"Rings\" \"Jewels\" \"Charms\"",
-            "SetFontSize 44",
-            "SetTextColor 255 255 255 255",
-            "SetBorderColor 255 128 0 255",
-            "SetBackgroundColor 175 70 0 255",
-            "PlayAlertSound 6 300",
-            "PlayEffect Orange",
-            "MinimapIcon 0 Orange Star");
+        // SECTION 6: TIER 5 - 5-20 EX (DEEP TEAL BG, BRIGHT CYAN TEXT & BORDER, CYAN BEAM, CYAN CIRCLE, SOUND 2)
+        sb.AppendLine("# [SECTION 6] TIER 5: 5-20 EX (Consistent Profit, Tier 4-5 Rares, T15+ Waystones, Chancing & iLvl 82+ Bases)");
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t5Exchange, null,
+            "SetFontSize 38",
+            "SetTextColor 0 245 255 255",
+            "SetBorderColor 0 215 235 255",
+            "SetBackgroundColor 8 46 56 245",
+            "PlayAlertSound 2 220",
+            "PlayEffect Cyan",
+            "MinimapIcon 1 Cyan Circle");
 
-        AppendBlock(sb, ref blockCount, "Show",
-            "Rarity Unique",
-            "SetFontSize 40",
-            "SetTextColor 255 180 100 255",
-            "SetBorderColor 210 110 25 255",
-            "SetBackgroundColor 60 25 5 245",
-            "PlayAlertSound 3 240",
-            "PlayEffect Brown",
-            "MinimapIcon 1 Brown Star");
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t5UniqueBases, "Rarity Unique",
+            "SetFontSize 38",
+            "SetTextColor 0 245 255 255",
+            "SetBorderColor 0 215 235 255",
+            "SetBackgroundColor 8 46 56 245",
+            "PlayAlertSound 2 220",
+            "PlayEffect Cyan",
+            "MinimapIcon 1 Cyan Circle");
 
-        // SECTION 8: WAYSTONES
-        sb.AppendLine("# [SECTION 8] Waystones");
+        // Precursor Tablets -> Tier 5
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, PrecursorTabletBases.ToList(), null,
+            "SetFontSize 38",
+            "SetTextColor 0 245 255 255",
+            "SetBorderColor 0 215 235 255",
+            "SetBackgroundColor 8 46 56 245",
+            "PlayAlertSound 2 220",
+            "PlayEffect Cyan",
+            "MinimapIcon 1 Cyan Circle");
+
+        // Waystones Tier 15+ -> Tier 5
         AppendBlock(sb, ref blockCount, "Show",
             "Class == \"Waystones\"",
             "WaystoneTier >= 15",
-            "SetFontSize 42",
-            "SetTextColor 255 255 255 255",
-            "SetBorderColor 255 70 70 255",
-            "SetBackgroundColor 130 20 20 250",
-            "PlayAlertSound 1 280",
-            "PlayEffect Red",
-            "MinimapIcon 0 Red Square");
+            "SetFontSize 38",
+            "SetTextColor 0 245 255 255",
+            "SetBorderColor 0 215 235 255",
+            "SetBackgroundColor 8 46 56 245",
+            "PlayAlertSound 2 220",
+            "PlayEffect Cyan",
+            "MinimapIcon 1 Cyan Circle");
 
+        // Level 18 Uncut Gems -> Tier 5
+        AppendBlock(sb, ref blockCount, "Show",
+            "BaseType \"Uncut Skill Gem\" \"Uncut Spirit Gem\" \"Uncut Support Gem\"",
+            "ItemLevel >= 18",
+            "SetFontSize 38",
+            "SetTextColor 0 245 255 255",
+            "SetBorderColor 0 215 235 255",
+            "SetBackgroundColor 8 46 56 245",
+            "PlayAlertSound 2 220",
+            "PlayEffect Cyan",
+            "MinimapIcon 1 Cyan Circle");
+
+        // High-Tier Dropped Unidentified Rares (Tier 4 & Tier 5) -> Tier 5
+        AppendBlock(sb, ref blockCount, "Show",
+            "Rarity Rare",
+            "UnidentifiedItemTier >= 4",
+            "SetFontSize 38",
+            "SetTextColor 0 245 255 255",
+            "SetBorderColor 255 230 90 255",
+            "SetBackgroundColor 8 46 56 245",
+            "PlayAlertSound 2 220",
+            "PlayEffect Cyan",
+            "MinimapIcon 1 Cyan Circle");
+
+        // Time-Lost & Diamond Jewels -> Tier 5
+        AppendBlock(sb, ref blockCount, "Show",
+            "Class == \"Jewels\"",
+            "BaseType == \"Time-Lost Diamond\" \"Timeless Jewel\" \"Diamond\"",
+            "SetFontSize 38",
+            "SetTextColor 0 245 255 255",
+            "SetBorderColor 0 215 235 255",
+            "SetBackgroundColor 8 46 56 245",
+            "PlayAlertSound 2 220",
+            "PlayEffect Cyan",
+            "MinimapIcon 1 Cyan Circle");
+
+        // Valuable Normal Chancing Bases (Stellar Amulet, Heavy Belt, Sapphire Ring, etc.)
+        sb.AppendLine("# [SECTION 6B] Valuable Chancing & Endgame Crafting Bases (5-20 Ex / Bulk)");
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, chancingBases.ToList(), "Rarity Normal",
+            "SetFontSize 37",
+            "SetTextColor 255 255 255 255",
+            "SetBorderColor 0 240 255 255",
+            "SetBackgroundColor 12 62 72 245",
+            "PlayAlertSound 2 200",
+            "PlayEffect Cyan Temp",
+            "MinimapIcon 1 Cyan Kite");
+
+        // Endgame iLvl 82+ Crafting Bases & High-Quality / Multi-Socket Crafting Bases
+        string craftClassLine = "Class == " + string.Join(" ", MetaCraftingBaseClasses.Select(c => $"\"{c}\""));
+        AppendBlock(sb, ref blockCount, "Show",
+            "ItemLevel >= 82",
+            "Rarity <= Rare",
+            craftClassLine,
+            "SetFontSize 36",
+            "SetTextColor 215 250 255 255",
+            "SetBorderColor 0 210 230 255",
+            "SetBackgroundColor 12 42 54 240",
+            "PlayEffect Cyan Temp",
+            "MinimapIcon 2 Cyan Kite");
+
+        AppendBlock(sb, ref blockCount, "Show",
+            "Quality >= 15",
+            "ItemLevel >= 80",
+            craftClassLine,
+            "SetFontSize 36",
+            "SetTextColor 215 250 255 255",
+            "SetBorderColor 0 210 230 255",
+            "SetBackgroundColor 12 42 54 240",
+            "PlayEffect Cyan Temp");
+
+        // SECTION 7: TIER 6 - 1-5 EX (DEEP PURPLE BG, LAVENDER TEXT & BORDER, PURPLE TEMP BEAM, PURPLE SQUARE, SOUND 3)
+        sb.AppendLine("# [SECTION 7] TIER 6: 1-5 EX (Quick Flips, Tier 3 Rares, Rare Jewelry, T11-14 Waystones, Mid Currency)");
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t6Exchange, null,
+            "SetFontSize 35",
+            "SetTextColor 225 180 255 255",
+            "SetBorderColor 185 110 255 255",
+            "SetBackgroundColor 42 16 66 240",
+            "PlayAlertSound 3 180",
+            "PlayEffect Purple Temp",
+            "MinimapIcon 2 Purple Square");
+
+        AppendChunkedBaseTypeBlocks(sb, ref blockCount, t6UniqueBases, "Rarity Unique",
+            "SetFontSize 35",
+            "SetTextColor 225 180 255 255",
+            "SetBorderColor 185 110 255 255",
+            "SetBackgroundColor 42 16 66 240",
+            "PlayAlertSound 3 180",
+            "PlayEffect Purple Temp",
+            "MinimapIcon 2 Purple Square");
+
+        // Catch-all for any unlisted Uniques (so you never miss a newly added unique!)
+        string lowUniqueAction = strictness == FilterStrictness.UberStrict ? "Hide" : "Show";
+        AppendBlock(sb, ref blockCount, lowUniqueAction,
+            "Rarity Unique",
+            "SetFontSize 34",
+            "SetTextColor 255 185 110 255",
+            "SetBorderColor 195 105 30 255",
+            "SetBackgroundColor 52 24 8 235",
+            "PlayAlertSound 3 160",
+            "MinimapIcon 2 Brown Star");
+
+        // Tier 3 Unidentified Rares -> Tier 6
+        AppendBlock(sb, ref blockCount, "Show",
+            "Rarity Rare",
+            "UnidentifiedItemTier >= 3",
+            "SetFontSize 35",
+            "SetTextColor 225 180 255 255",
+            "SetBorderColor 245 215 80 255",
+            "SetBackgroundColor 42 16 66 240",
+            "PlayEffect Purple Temp",
+            "MinimapIcon 2 Purple Square");
+
+        // Rare Jewelry (Rings, Amulets, Belts) -> Tier 6
+        AppendBlock(sb, ref blockCount, "Show",
+            "Rarity Rare",
+            "Class == \"Amulets\" \"Rings\" \"Belts\"",
+            "SetFontSize 35",
+            "SetTextColor 225 180 255 255",
+            "SetBorderColor 245 215 80 255",
+            "SetBackgroundColor 42 16 66 240",
+            "PlayEffect Purple Temp",
+            "MinimapIcon 2 Purple Square");
+
+        // Waystones Tier 11-14 -> Tier 6
         AppendBlock(sb, ref blockCount, "Show",
             "Class == \"Waystones\"",
             "WaystoneTier >= 11",
-            "SetFontSize 38",
-            "SetTextColor 255 225 120 255",
-            "SetBorderColor 235 180 40 255",
-            "SetBackgroundColor 55 40 10 240",
-            "PlayAlertSound 2 200",
-            "PlayEffect Yellow",
-            "MinimapIcon 1 Yellow Square");
+            "SetFontSize 35",
+            "SetTextColor 225 180 255 255",
+            "SetBorderColor 185 110 255 255",
+            "SetBackgroundColor 42 16 66 240",
+            "PlayAlertSound 3 160",
+            "MinimapIcon 2 Purple Square");
 
-        string lowWaystoneAction = strictness >= FilterStrictness.UberStrict ? "Hide" : "Show";
-        AppendBlock(sb, ref blockCount, lowWaystoneAction,
-            "Class == \"Waystones\"",
-            "SetFontSize 32",
-            "SetTextColor 220 220 220 240",
-            "SetBorderColor 160 160 160 220",
-            "SetBackgroundColor 25 25 30 225");
-
-        // SECTION 9: UNCUT GEMS & HIGH-LEVEL SKILL/SUPPORT GEMS
-        sb.AppendLine("# [SECTION 9] Skill Gems & Support Gems");
-        AppendBlock(sb, ref blockCount, "Show",
-            "Class == \"Skill Gems\" \"Support Gems\"",
-            "ItemLevel >= 19",
-            "SetFontSize 42",
-            "SetTextColor 0 255 230 255",
-            "SetBorderColor 0 230 210 255",
-            "SetBackgroundColor 10 55 55 250",
-            "PlayAlertSound 2 260",
-            "PlayEffect Cyan",
-            "MinimapIcon 0 Cyan Triangle");
-
-        string midGemAction = strictness >= FilterStrictness.UberStrict ? "Hide" : "Show";
-        AppendBlock(sb, ref blockCount, midGemAction,
-            "Class == \"Skill Gems\" \"Support Gems\"",
-            "SetFontSize 34",
-            "SetTextColor 80 220 210 255",
-            "SetBorderColor 40 160 155 230",
-            "SetBackgroundColor 15 35 38 230");
-
-        // SECTION 10: JEWELS, AUGMENTS (RUNES / SOUL CORES), CHARMS
-        sb.AppendLine("# [SECTION 10] Jewels, Augments & Charms");
+        // Standard Jewels -> Tier 6
         AppendBlock(sb, ref blockCount, "Show",
             "Class == \"Jewels\"",
-            "SetFontSize 38",
-            "SetTextColor 130 245 255 255",
-            "SetBorderColor 60 210 235 255",
-            "SetBackgroundColor 15 45 55 245",
-            "PlayAlertSound 2 200",
-            "PlayEffect Cyan Temp",
-            "MinimapIcon 1 Cyan Hexagon");
+            "SetFontSize 35",
+            "SetTextColor 225 180 255 255",
+            "SetBorderColor 185 110 255 255",
+            "SetBackgroundColor 42 16 66 240",
+            "MinimapIcon 2 Purple Hexagon");
 
-        string augmentAction = strictness >= FilterStrictness.UberStrict ? "Hide" : "Show";
+        // Liquid Mid Currency (always visible even if below 1 Ex on some days)
+        AppendBlock(sb, ref blockCount, "Show",
+            "Class == \"Stackable Currency\"",
+            "BaseType == \"Exalted Orb\" \"Chaos Orb\" \"Vaal Orb\" \"Orb of Alchemy\" \"Regal Orb\" \"Gemcutter's Prism\" \"Glassblower's Bauble\" \"Artificer's Orb\" \"Lesser Jeweller's Orb\" \"Greater Jeweller's Orb\" \"Perfect Jeweller's Orb\"",
+            "SetFontSize 35",
+            "SetTextColor 225 180 255 255",
+            "SetBorderColor 185 110 255 255",
+            "SetBackgroundColor 42 16 66 240",
+            "PlayAlertSound 3 160",
+            "MinimapIcon 2 Purple Square");
+
+        // SECTION 8: TIER 7 - SALVAGE / BULK (<1 EX) & PROGRESSIVE STRICTNESS HIDING
+        sb.AppendLine("# [SECTION 8] TIER 7: SALVAGE / BULK (<1 EX) & Strictness Rules");
+
+        // Lower Waystones (T6-10 shown on Regular/Semi-Strict, hidden on Strict/Uber)
+        string midWaystoneAction = strictness >= FilterStrictness.Strict ? "Hide" : "Show";
+        AppendBlock(sb, ref blockCount, midWaystoneAction,
+            "Class == \"Waystones\"",
+            "WaystoneTier >= 6",
+            "SetFontSize 31",
+            "SetTextColor 200 210 225 235",
+            "SetBorderColor 120 135 160 210",
+            "SetBackgroundColor 24 28 38 220");
+
+        string lowWaystoneAction = strictness >= FilterStrictness.SemiStrict ? "Hide" : "Show";
+        AppendBlock(sb, ref blockCount, lowWaystoneAction,
+            "Class == \"Waystones\"",
+            "SetFontSize 28",
+            "SetTextColor 180 190 205 215",
+            "SetBackgroundColor 20 24 32 200");
+
+        // Lower Skill & Support Gems
+        string lowGemAction = strictness >= FilterStrictness.Strict ? "Hide" : "Show";
+        AppendBlock(sb, ref blockCount, lowGemAction,
+            "Class == \"Skill Gems\" \"Support Gems\"",
+            "SetFontSize 30",
+            "SetTextColor 120 210 205 230",
+            "SetBorderColor 55 130 130 200",
+            "SetBackgroundColor 16 32 36 220");
+
+        // Remaining Augments (Runes / Soul Cores) & Charms
+        string augmentAction = strictness >= FilterStrictness.Strict ? "Hide" : "Show";
         AppendBlock(sb, ref blockCount, augmentAction,
             "Class == \"Augment\"",
-            "SetFontSize 34",
-            "SetTextColor 180 230 255 255",
-            "SetBorderColor 90 175 230 240",
-            "SetBackgroundColor 18 35 50 235");
+            "SetFontSize 30",
+            "SetTextColor 175 210 235 230",
+            "SetBorderColor 85 135 175 200",
+            "SetBackgroundColor 20 30 42 220");
 
         string charmAction = strictness >= FilterStrictness.Strict ? "Hide" : "Show";
         AppendBlock(sb, ref blockCount, charmAction,
             "Class == \"Charms\"",
-            "SetFontSize 30",
-            "SetTextColor 200 225 200 235",
-            "SetBorderColor 110 160 110 210",
-            "SetBackgroundColor 20 35 20 220");
+            "SetFontSize 28",
+            "SetTextColor 185 210 185 220",
+            "SetBackgroundColor 20 30 22 210");
 
-        // SECTION 11: REMAINING STACKABLE CURRENCY
-        sb.AppendLine("# [SECTION 11] Remaining Stackable Currency");
-        AppendBlock(sb, ref blockCount, "Show",
-            "Class == \"Stackable Currency\"",
-            "BaseType == \"Exalted Orb\" \"Chaos Orb\" \"Vaal Orb\" \"Orb of Alchemy\" \"Regal Orb\" \"Gemcutter's Prism\" \"Glassblower's Bauble\" \"Artificer's Orb\" \"Lesser Jeweller's Orb\" \"Greater Jeweller's Orb\" \"Perfect Jeweller's Orb\"",
-            "SetFontSize 36",
-            "SetTextColor 255 220 140 255",
-            "SetBorderColor 220 175 80 255",
-            "SetBackgroundColor 42 32 14 240",
-            "PlayAlertSound 3 160",
-            "MinimapIcon 2 Yellow Circle");
-
+        // Remaining low bulk currency
         string lowCurrAction = strictness >= FilterStrictness.Strict ? "Hide" : "Show";
         AppendBlock(sb, ref blockCount, lowCurrAction,
             "Class == \"Stackable Currency\"",
-            "SetFontSize 30",
-            "SetTextColor 210 190 150 230",
-            "SetBorderColor 140 120 85 200",
-            "SetBackgroundColor 28 24 18 220");
+            "SetFontSize 29",
+            "SetTextColor 205 190 155 225",
+            "SetBorderColor 125 110 80 190",
+            "SetBackgroundColor 26 24 18 215");
 
-        // SECTION 12: GOLD COINS
-        sb.AppendLine("# [SECTION 12] Gold");
+        // Gold Coins
         int minGold = strictness switch
         {
             FilterStrictness.Regular => 100,
@@ -299,80 +556,75 @@ public static class LootFilterGenerator
         AppendBlock(sb, ref blockCount, "Show",
             "Class == \"Coin\"",
             $"StackSize >= {minGold}",
-            "SetFontSize 32",
-            "SetTextColor 245 215 110 255",
-            "SetBorderColor 180 145 45 210",
-            "SetBackgroundColor 35 28 10 215");
+            "SetFontSize 30",
+            "SetTextColor 245 215 110 245",
+            "SetBorderColor 165 135 45 200",
+            "SetBackgroundColor 32 26 10 215");
 
         AppendBlock(sb, ref blockCount, "Hide",
             "Class == \"Coin\"",
-            "SetFontSize 24");
+            "SetFontSize 22");
 
-        // SECTION 13: HIGH-VALUE RARE ACCESSORIES & ENDGAME RARES
-        sb.AppendLine("# [SECTION 13] Rare Jewelry & Gear");
-        AppendBlock(sb, ref blockCount, "Show",
-            "Rarity Rare",
-            "Class == \"Amulets\" \"Rings\" \"Belts\"",
-            "SetFontSize 38",
-            "SetTextColor 255 245 110 255",
-            "SetBorderColor 245 210 60 255",
-            "SetBackgroundColor 45 38 10 245",
-            "PlayEffect Yellow Temp",
-            "MinimapIcon 2 Yellow Diamond");
-
-        int rareMinIlvl = strictness switch
-        {
-            FilterStrictness.Regular => 1,
-            FilterStrictness.SemiStrict => 65,
-            FilterStrictness.Strict => 75,
-            _ => 81
-        };
-
-        AppendBlock(sb, ref blockCount, "Show",
-            "Rarity Rare",
-            $"ItemLevel >= {rareMinIlvl}",
-            "Class == \"Boots\" \"Gloves\" \"Helmets\" \"Body Armours\" \"Bows\" \"Crossbows\" \"Quarterstaves\" \"Spears\" \"Staves\" \"Wands\" \"Sceptres\" \"Foci\" \"Quivers\" \"Daggers\" \"One Hand Maces\" \"Two Hand Maces\" \"One Hand Swords\" \"Two Hand Swords\" \"Bucklers\" \"Crest Shields\" \"Targes\" \"Tower Shields\" \"Talismans\"",
-            "SetFontSize 34",
-            "SetTextColor 255 240 130 255",
-            "SetBorderColor 190 165 55 235",
-            "SetBackgroundColor 32 28 12 230");
-
-        // SECTION 14: SOCKETS / QUALITY SALVAGE GEAR (REGULAR & SEMI-STRICT)
+        // Tier 2 Unidentified Rares & Salvage Gear (Sockets >= 2 or Quality >= 10%)
         if (strictness <= FilterStrictness.SemiStrict)
         {
-            sb.AppendLine("# [SECTION 14] Salvageable Socketed / Quality Gear");
+            AppendBlock(sb, ref blockCount, "Show",
+                "Rarity Rare",
+                "UnidentifiedItemTier >= 2",
+                "SetFontSize 32",
+                "SetTextColor 240 225 145 240",
+                "SetBorderColor 165 145 60 215",
+                "SetBackgroundColor 30 26 14 220");
+
             AppendBlock(sb, ref blockCount, "Show",
                 "Sockets >= 2",
                 "SetFontSize 30",
-                "SetTextColor 200 220 255 240",
-                "SetBorderColor 120 165 230 220",
-                "SetBackgroundColor 18 26 42 225");
+                "SetTextColor 195 215 245 235",
+                "SetBorderColor 105 145 205 210",
+                "SetBackgroundColor 18 26 38 220");
 
             AppendBlock(sb, ref blockCount, "Show",
                 "Quality >= 10",
-                "Class == \"Body Armours\" \"Boots\" \"Gloves\" \"Helmets\" \"Bows\" \"Crossbows\" \"Quarterstaves\" \"Spears\" \"Staves\" \"Wands\" \"Sceptres\" \"Foci\" \"One Hand Maces\" \"Two Hand Maces\"",
+                craftClassLine,
                 "SetFontSize 30",
-                "SetTextColor 200 220 255 240",
-                "SetBorderColor 120 165 230 220",
-                "SetBackgroundColor 18 26 42 225");
+                "SetTextColor 195 215 245 235",
+                "SetBorderColor 105 145 205 210",
+                "SetBackgroundColor 18 26 38 220");
         }
 
-        // SECTION 15: CATCH-ALL FOR LOW-VALUE CLUTTER
-        sb.AppendLine("# [SECTION 15] Low-Value Clutter Catch-All");
+        // Standard Endgame Rares on Regular/Semi-Strict
+        if (strictness <= FilterStrictness.SemiStrict)
+        {
+            int rareMinIlvl = strictness == FilterStrictness.Regular ? 1 : 70;
+            AppendBlock(sb, ref blockCount, "Show",
+                "Rarity Rare",
+                $"ItemLevel >= {rareMinIlvl}",
+                craftClassLine,
+                "SetFontSize 31",
+                "SetTextColor 235 220 130 230",
+                "SetBorderColor 150 130 50 200",
+                "SetBackgroundColor 28 24 12 215");
+        }
+
+        // Catch-all for low-value clutter
         string clutterAction = strictness == FilterStrictness.Regular ? "Show" : "Hide";
         AppendBlock(sb, ref blockCount, clutterAction,
             "Rarity <= Rare",
-            "SetFontSize 24",
-            "SetTextColor 170 170 170 190",
-            "SetBackgroundColor 15 15 18 180");
+            "SetFontSize 22",
+            "SetTextColor 160 160 165 180",
+            "SetBackgroundColor 14 14 18 175");
 
         return new FilterBuildResult
         {
             FilterContent = sb.ToString(),
-            JackpotCount = jackpotItems.Count,
-            HighValueCount = highValueItems.Count,
-            ValuableCount = valuableItems.Count,
-            WorthSellingCount = worthSellingItems.Count,
+            Tier1Count = t1Exchange.Count + t1UniqueBases.Count,
+            Tier2Count = t2Exchange.Count + t2UniqueBases.Count,
+            Tier3Count = t3Exchange.Count + t3UniqueBases.Count,
+            Tier4Count = t4Exchange.Count + t4UniqueBases.Count,
+            Tier5Count = t5Exchange.Count + t5UniqueBases.Count,
+            Tier6Count = t6Exchange.Count + t6UniqueBases.Count,
+            UniqueBasesTieredCount = uniqueBaseMax.Count,
+            ChancingBasesCount = chancingBases.Count,
             TotalRuleBlocks = blockCount,
             League = snapshot.League,
             Strictness = strictness
@@ -391,8 +643,11 @@ public static class LootFilterGenerator
         StringBuilder sb,
         ref int blockCount,
         List<string> names,
+        string? extraCondition,
         params string[] styleLines)
     {
+        if (names.Count == 0) return;
+
         const int chunkSize = 25;
         var distinct = names.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
 
@@ -400,10 +655,12 @@ public static class LootFilterGenerator
         {
             var chunk = distinct.Skip(i).Take(chunkSize);
             string baseTypes = string.Join(" ", chunk.Select(n => $"\"{n}\""));
-            var lines = new List<string>(styleLines.Length + 1)
+            var lines = new List<string>(styleLines.Length + 2);
+            if (!string.IsNullOrWhiteSpace(extraCondition))
             {
-                $"BaseType == {baseTypes}"
-            };
+                lines.Add(extraCondition);
+            }
+            lines.Add($"BaseType == {baseTypes}");
             lines.AddRange(styleLines);
             AppendBlock(sb, ref blockCount, "Show", lines.ToArray());
         }

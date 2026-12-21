@@ -10,7 +10,8 @@ public sealed class GlobalHotkeyService : IDisposable
 {
     private const int WmHotkey = 0x0312;
     private const int WmClipboardUpdate = 0x031D;
-    private const int HotkeyId = 0xAE01;
+    private const int HotkeyIdPriceCheck = 0xAE01;
+    private const int HotkeyIdLegendBar = 0xAE02;
 
     private const uint ModAlt = 0x0001;
     private const uint ModControl = 0x0002;
@@ -20,6 +21,7 @@ public sealed class GlobalHotkeyService : IDisposable
     private const byte VkControl = 0x11;
     private const byte VkMenu = 0x12;
     private const byte VkC = 0x43;
+    private const uint VkF8 = 0x77;
     private const uint KeyeventfKeyup = 0x0002;
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -55,10 +57,11 @@ public sealed class GlobalHotkeyService : IDisposable
 
     private HwndSource? _source;
     private IntPtr _hwnd;
-    private bool _isRegistered;
+    private bool _isPriceHotkeyRegistered;
+    private bool _isLegendHotkeyRegistered;
     private bool _clipboardListenerActive;
     private bool _isProcessingHotkey;
-    private byte _registeredTriggerVk = 0x44; // D
+    private byte _registeredTriggerVk = 0x44;
     private DateTime _suppressClipboardUntilUtc = DateTime.MinValue;
     private string _lastParsedRaw = string.Empty;
     private DateTime _lastParsedAtUtc = DateTime.MinValue;
@@ -67,6 +70,7 @@ public sealed class GlobalHotkeyService : IDisposable
     public bool OverlayEnabled { get; set; } = true;
 
     public event Action<ParsedPoe2Item, System.Windows.Point>? ItemCaptured;
+    public event Action? LegendBarToggleRequested;
     public event Action<string>? StatusMessage;
 
     public void Attach(System.Windows.Window window)
@@ -79,6 +83,11 @@ public sealed class GlobalHotkeyService : IDisposable
         {
             _clipboardListenerActive = AddClipboardFormatListener(_hwnd);
         }
+
+        if (_hwnd != IntPtr.Zero && !_isLegendHotkeyRegistered)
+        {
+            _isLegendHotkeyRegistered = RegisterHotKey(_hwnd, HotkeyIdLegendBar, ModNoRepeat, VkF8);
+        }
     }
 
     public void SuppressClipboardBriefly(int milliseconds = 500)
@@ -88,14 +97,14 @@ public sealed class GlobalHotkeyService : IDisposable
 
     public bool Register(string modifiersText, string keyText)
     {
-        Unregister();
+        UnregisterPriceHotkey();
         if (_hwnd == IntPtr.Zero) return false;
 
         if (string.IsNullOrWhiteSpace(keyText) ||
             keyText.Equals("None", StringComparison.OrdinalIgnoreCase) ||
             modifiersText.Equals("None", StringComparison.OrdinalIgnoreCase))
         {
-            return true; // Ctrl+C auto-clipboard only mode
+            return true;
         }
 
         uint mods = ParseModifiers(modifiersText) | ModNoRepeat;
@@ -106,31 +115,45 @@ public sealed class GlobalHotkeyService : IDisposable
         uint vk = (uint)KeyInterop.VirtualKeyFromKey(key);
         _registeredTriggerVk = (byte)(vk & 0xFF);
 
-        _isRegistered = RegisterHotKey(_hwnd, HotkeyId, mods, vk);
-        if (!_isRegistered)
+        _isPriceHotkeyRegistered = RegisterHotKey(_hwnd, HotkeyIdPriceCheck, mods, vk);
+        if (!_isPriceHotkeyRegistered)
         {
             StatusMessage?.Invoke($"Could not register global hotkey {modifiersText}+{keyText} (may be in use). Ctrl+C auto-clipboard still works.");
         }
-        return _isRegistered;
+        return _isPriceHotkeyRegistered;
     }
 
     public void Unregister()
     {
-        if (_isRegistered && _hwnd != IntPtr.Zero)
+        UnregisterPriceHotkey();
+    }
+
+    private void UnregisterPriceHotkey()
+    {
+        if (_isPriceHotkeyRegistered && _hwnd != IntPtr.Zero)
         {
-            UnregisterHotKey(_hwnd, HotkeyId);
-            _isRegistered = false;
+            UnregisterHotKey(_hwnd, HotkeyIdPriceCheck);
+            _isPriceHotkeyRegistered = false;
         }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WmHotkey && wParam.ToInt32() == HotkeyId)
+        if (msg == WmHotkey)
         {
-            handled = true;
-            if (OverlayEnabled)
+            int id = wParam.ToInt32();
+            if (id == HotkeyIdPriceCheck)
             {
-                _ = HandleHotkeyAsync();
+                handled = true;
+                if (OverlayEnabled)
+                {
+                    _ = HandleHotkeyAsync();
+                }
+            }
+            else if (id == HotkeyIdLegendBar)
+            {
+                handled = true;
+                LegendBarToggleRequested?.Invoke();
             }
         }
         else if (msg == WmClipboardUpdate)
@@ -151,7 +174,6 @@ public sealed class GlobalHotkeyService : IDisposable
             string? clipText = await ReadClipboardTextSafeAsync();
             if (string.IsNullOrWhiteSpace(clipText)) return;
 
-            // Deduplicate rapid double WM_CLIPBOARDUPDATE events
             if (clipText == _lastParsedRaw && (DateTime.UtcNow - _lastParsedAtUtc).TotalMilliseconds < 350)
             {
                 return;
@@ -183,7 +205,6 @@ public sealed class GlobalHotkeyService : IDisposable
 
             uint beforeSeq = GetClipboardSequenceNumber();
 
-            // Cleanly release the trigger key (e.g. D or F2) and Alt if held so Ctrl+C never collides
             keybd_event(_registeredTriggerVk, 0, KeyeventfKeyup, UIntPtr.Zero);
             if ((GetAsyncKeyState(VkMenu) & 0x8000) != 0)
             {
@@ -191,7 +212,6 @@ public sealed class GlobalHotkeyService : IDisposable
             }
             await Task.Delay(45);
 
-            // Send single GGG-permitted Ctrl+C to copy hovered item text
             bool ctrlAlreadyDown = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
             if (!ctrlAlreadyDown)
             {
@@ -209,7 +229,6 @@ public sealed class GlobalHotkeyService : IDisposable
                 keybd_event(VkControl, 0, KeyeventfKeyup, UIntPtr.Zero);
             }
 
-            // Wait up to 240ms for PoE2 to populate the clipboard
             for (int i = 0; i < 12; i++)
             {
                 await Task.Delay(20);
@@ -279,7 +298,12 @@ public sealed class GlobalHotkeyService : IDisposable
 
     public void Dispose()
     {
-        Unregister();
+        UnregisterPriceHotkey();
+        if (_isLegendHotkeyRegistered && _hwnd != IntPtr.Zero)
+        {
+            UnregisterHotKey(_hwnd, HotkeyIdLegendBar);
+            _isLegendHotkeyRegistered = false;
+        }
         if (_clipboardListenerActive && _hwnd != IntPtr.Zero)
         {
             RemoveClipboardFormatListener(_hwnd);

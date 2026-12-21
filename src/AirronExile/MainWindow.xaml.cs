@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private readonly AddonSyncService _addonSync = new();
     private readonly GlobalHotkeyService _hotkeyService = new();
     private readonly OverlayWindow _overlayWindow = new();
+    private readonly LegendBarWindow _legendBarWindow = new();
 
     private AppSettings _settings = new();
     private EconomySnapshot _economy = PoeNinjaEconomyClient.CreateFallbackSnapshot("Conquerors of Wraeclast");
@@ -40,7 +41,7 @@ public partial class MainWindow : Window
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.0";
+        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.0";
         VersionBadgeText.Text = $"v{ver}";
 
         _settings = GameLauncherService.LoadSettings();
@@ -50,8 +51,10 @@ public partial class MainWindow : Window
 
         _hotkeyService.Attach(this);
         _hotkeyService.ItemCaptured += HotkeyService_ItemCaptured;
+        _hotkeyService.LegendBarToggleRequested += () => Dispatcher.Invoke(ToggleLegendBar);
         _hotkeyService.StatusMessage += msg => Dispatcher.Invoke(() => SetStatus(msg));
         ApplyHotkeyRegistration();
+        ApplyLegendBarVisibility(_settings.ShowLegendBar);
 
         var cached = GameLauncherService.LoadCachedEconomy();
         if (cached != null && cached.Items.Count > 0)
@@ -78,6 +81,7 @@ public partial class MainWindow : Window
 
         OverlayEnabledCheckBox.IsChecked = _settings.OverlayEnabled;
         AutoClipboardCheckBox.IsChecked = _settings.AutoClipboardWatch;
+        ShowLegendBarCheckBox.IsChecked = _settings.ShowLegendBar;
         MinimizeToTrayCheckBox.IsChecked = _settings.MinimizeToTray;
         SelectComboBoxByText(HotkeyModifierComboBox, _settings.HotkeyModifiers);
         SelectComboBoxByText(HotkeyKeyComboBox, _settings.HotkeyKey);
@@ -105,6 +109,7 @@ public partial class MainWindow : Window
 
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Open AirronExile", null, (_, _) => Dispatcher.Invoke(RestoreFromTray));
+        menu.Items.Add("Toggle In-Game Color Bar (F8)", null, (_, _) => Dispatcher.Invoke(ToggleLegendBar));
         menu.Items.Add("Refresh Live Prices", null, (_, _) => Dispatcher.Invoke(async () => await RefreshEconomyAsync()));
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         menu.Items.Add("Exit AirronExile", null, (_, _) => Dispatcher.Invoke(ExitApplication));
@@ -125,6 +130,7 @@ public partial class MainWindow : Window
         _isRealExit = true;
         _hotkeyService.Dispose();
         _overlayWindow.Close();
+        _legendBarWindow.Close();
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
@@ -143,17 +149,42 @@ public partial class MainWindow : Window
             _trayIcon?.ShowBalloonTip(
                 2000,
                 "AirronExile Running in Tray",
-                "Price overlay is active. Hover any PoE2 item and press Ctrl+C (or Ctrl+D).",
+                "Price overlay is active. Hover any PoE2 item and press Ctrl+C (or F8 for the Color Bar).",
                 System.Windows.Forms.ToolTipIcon.Info);
             return;
         }
 
         _hotkeyService.Dispose();
         _overlayWindow.Close();
+        _legendBarWindow.Close();
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
+        }
+    }
+
+    private void ToggleLegendBar()
+    {
+        ApplyLegendBarVisibility(!_settings.ShowLegendBar);
+        SaveSettingsFromUi();
+    }
+
+    private void ApplyLegendBarVisibility(bool show)
+    {
+        _settings.ShowLegendBar = show;
+        ShowLegendBarCheckBox.IsChecked = show;
+        ToggleLegendBarButton.Content = show ? "In-Game Color Bar (F8): ON" : "In-Game Color Bar (F8): OFF";
+
+        if (show)
+        {
+            _legendBarWindow.ShowNoActivate();
+            SetStatus("Mini Color-to-Price Bar shown (drag to any corner, press F8 to toggle).");
+        }
+        else if (_legendBarWindow.IsVisible)
+        {
+            _legendBarWindow.Hide();
+            SetStatus("Mini Color-to-Price Bar hidden (press F8 anytime to show).");
         }
     }
 
@@ -178,13 +209,13 @@ public partial class MainWindow : Window
     private async Task RefreshEconomyAsync()
     {
         RefreshPricesButton.IsEnabled = false;
-        SetStatus($"Syncing live PoE2 economy for {_settings.SelectedLeague}...");
+        SetStatus($"Syncing live PoE2 economy (poe.ninja + poe2scout uniques) for {_settings.SelectedLeague}...");
         try
         {
             _economy = await _economyClient.FetchEconomyAsync(_settings.SelectedLeague);
             GameLauncherService.SaveCachedEconomy(_economy);
             RefreshEconomyViews();
-            SetStatus($"Synced {_economy.Items.Count} PoE2 items from {_economy.Source} (1 Div = {_economy.DivineToExaltedRate:0.#} Ex).");
+            SetStatus($"Synced {_economy.Items.Count} PoE2 items ({_economy.LiveUniqueCount} live uniques) | 1 Div = {_economy.DivineToExaltedRate:0.#} Ex.");
         }
         catch (Exception ex)
         {
@@ -201,34 +232,44 @@ public partial class MainWindow : Window
         RefreshEconomyGrid();
         RefreshWatchlistGrid();
         UpdateCurrencyConverter();
+        UpdateTierBreakdownPreview();
+    }
+
+    private void UpdateTierBreakdownPreview()
+    {
+        var preview = LootFilterGenerator.Generate(_economy, _settings.Strictness, _settings.Thresholds);
+        TierBreakdownSummaryText.Text =
+            $"5+ Div: {preview.Tier1Count}  |  1-5 Div: {preview.Tier2Count}  |  50+ Ex: {preview.Tier3Count}  |  20-50 Ex: {preview.Tier4Count}  |  5-20 Ex: {preview.Tier5Count}  |  1-5 Ex: {preview.Tier6Count}  |  Unique Bases: {preview.UniqueBasesTieredCount}";
     }
 
     private void RefreshEconomyGrid()
     {
         string query = EconomySearchTextBox.Text?.Trim() ?? string.Empty;
         var filtered = string.IsNullOrWhiteSpace(query)
-            ? _economy.Items.Take(250).ToList()
+            ? _economy.Items.Take(300).ToList()
             : _economy.Items.Where(i =>
                 i.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                i.Category.Contains(query, StringComparison.OrdinalIgnoreCase)).Take(250).ToList();
+                i.BaseType.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                i.Category.Contains(query, StringComparison.OrdinalIgnoreCase)).Take(300).ToList();
 
         EconomyDataGrid.ItemsSource = filtered;
         EconomyRateSummaryText.Text =
-            $"{_economy.Source}  |  League: {_economy.League}  |  1 Divine = {_economy.DivineToExaltedRate:0.#} Exalted  |  {_economy.Items.Count} items synced";
+            $"{_economy.Source}  |  League: {_economy.League}  |  1 Divine = {_economy.DivineToExaltedRate:0.#} Exalted  |  {_economy.Items.Count} total items";
     }
 
     private void RefreshWatchlistGrid()
     {
         string query = WatchlistSearchTextBox.Text?.Trim() ?? string.Empty;
-        var items = _economy.Items.Where(i => i.ExaltedValue >= 2.0);
+        var items = _economy.Items.Where(i => i.ExaltedValue >= 5.0);
         if (!string.IsNullOrWhiteSpace(query))
         {
             items = items.Where(i =>
                 i.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                i.BaseType.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 i.Category.Contains(query, StringComparison.OrdinalIgnoreCase));
         }
 
-        WatchlistDataGrid.ItemsSource = items.Take(200).ToList();
+        WatchlistDataGrid.ItemsSource = items.Take(250).ToList();
     }
 
     private void UpdateCurrencyConverter()
@@ -335,7 +376,7 @@ public partial class MainWindow : Window
         if (!overlayOn)
         {
             _hotkeyService.Unregister();
-            HotkeyStatusText.Text = "Overlay: Disabled";
+            HotkeyStatusText.Text = "Overlay: Disabled | F8 Color Bar";
             HotkeyStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(155, 168, 190));
             AddonHotkeyBadge.Text = "DISABLED";
             return;
@@ -355,7 +396,7 @@ public partial class MainWindow : Window
 
         if (activeModes.Count > 0)
         {
-            HotkeyStatusText.Text = $"Overlay: {modeLabel} (Active, No Focus Steal)";
+            HotkeyStatusText.Text = $"Overlay: {modeLabel} | F8 Color Bar (No Focus Steal)";
             HotkeyStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(52, 179, 122));
         }
         else
@@ -393,6 +434,7 @@ public partial class MainWindow : Window
 
         _settings.OverlayEnabled = OverlayEnabledCheckBox.IsChecked == true;
         _settings.AutoClipboardWatch = AutoClipboardCheckBox.IsChecked == true;
+        _settings.ShowLegendBar = ShowLegendBarCheckBox.IsChecked == true;
         _settings.MinimizeToTray = MinimizeToTrayCheckBox.IsChecked == true;
         _settings.HotkeyModifiers = (HotkeyModifierComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Ctrl";
         _settings.HotkeyKey = (HotkeyKeyComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "D";
@@ -430,7 +472,7 @@ public partial class MainWindow : Window
             File.WriteAllText(dest, result.FilterContent);
 
             string summary =
-                $"1-Click Setup complete! Synced {_economy.Items.Count} prices, installed {LootFilterGenerator.DefaultFilterFileName} ({result.TotalRuleBlocks} rules), and started the non-activating overlay (Ctrl+C / Ctrl+D).";
+                $"1-Click Setup complete! Installed 7-Tier {LootFilterGenerator.DefaultFilterFileName} ({result.TotalRuleBlocks} rules, {result.UniqueBasesTieredCount} unique bases) & started overlay.";
             FilterStatusHintText.Text = summary + " In PoE2: Options -> Game -> Item Filter -> select AirronExile_HighValue -> Reload.";
             SetStatus(summary);
         }
@@ -442,6 +484,14 @@ public partial class MainWindow : Window
         {
             OneClickSetupButton.IsEnabled = true;
         }
+    }
+
+    private void ToggleLegendBarButton_Click(object sender, RoutedEventArgs e) => ToggleLegendBar();
+
+    private void ShowLegendBarCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyLegendBarVisibility(ShowLegendBarCheckBox.IsChecked == true);
+        SaveSettingsFromUi();
     }
 
     private async void LeagueComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -482,10 +532,11 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(_settings.Poe2FilterDirectory);
             string dest = Path.Combine(_settings.Poe2FilterDirectory, LootFilterGenerator.DefaultFilterFileName);
             File.WriteAllText(dest, result.FilterContent);
+            UpdateTierBreakdownPreview();
 
             string summary =
-                $"Installed {LootFilterGenerator.DefaultFilterFileName} ({result.Strictness}): " +
-                $"{result.JackpotCount} Jackpot, {result.HighValueCount} High-Value, {result.ValuableCount} Valuable, {result.WorthSellingCount} Sellable items ({result.TotalRuleBlocks} rules).";
+                $"Installed 7-Tier {LootFilterGenerator.DefaultFilterFileName} ({result.Strictness}): " +
+                $"T1(5+Div): {result.Tier1Count}, T2(1-5Div): {result.Tier2Count}, T3(50+Ex): {result.Tier3Count}, T4(20-50Ex): {result.Tier4Count}, T5(5-20Ex): {result.Tier5Count}, T6(1-5Ex): {result.Tier6Count} ({result.TotalRuleBlocks} rules).";
 
             FilterStatusHintText.Text = summary + " In PoE2: Options -> Game -> Item Filter -> select AirronExile_HighValue -> Reload.";
             SetStatus(summary);
@@ -674,6 +725,28 @@ public partial class MainWindow : Window
             Stack Size: 3/20
             --------
             Randomises the values of the random modifiers on an item
+            """;
+
+        if (Poe2ItemParser.TryParse(sample, out var parsed))
+        {
+            SaveSettingsFromUi();
+            var result = PriceEvaluator.Evaluate(parsed, _economy, _settings.Thresholds);
+            _overlayWindow.ShowResult(result, new System.Windows.Point(Left + 320, Top + 160), _settings.OverlayAutoHideSeconds);
+            RecordSessionLoot(result);
+        }
+    }
+
+    private void TestSampleUniqueButton_Click(object sender, RoutedEventArgs e)
+    {
+        const string sample = """
+            Item Class: Amulets
+            Rarity: Unique
+            Astramentis
+            Stellar Amulet
+            --------
+            Item Level: 81
+            --------
+            +100 to all Attributes
             """;
 
         if (Poe2ItemParser.TryParse(sample, out var parsed))
