@@ -46,10 +46,11 @@ public partial class MainWindow : Window
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.3.0";
+        string ver = SelfUpdateService.GetCurrentVersion();
         VersionBadgeText.Text = $"v{ver}";
 
         _settings = GameLauncherService.LoadSettings();
+        PrepareUpdateGuard(ver);
         ApplySettingsToUi();
 
         SetupTrayIcon();
@@ -301,20 +302,69 @@ public partial class MainWindow : Window
             $"{div:0.##} Divine  =  {ex:0.#} Exalted  =  {chaos:0.#} Chaos   |   Fast Sell: {fastNote}";
     }
 
+    private string _updateBlockedReason = string.Empty;
+
+    /// <summary>
+    /// Cleans updater leftovers and checks whether the previous run was relaunched by the updater
+    /// (--updated-to tag). If this build is still older than that tag, the replacement did not take,
+    /// so automatic updates to that tag are blocked instead of retrying forever.
+    /// </summary>
+    private void PrepareUpdateGuard(string currentVersion)
+    {
+        try
+        {
+            SelfUpdateService.CleanupLeftovers();
+            var guard = SelfUpdateService.CreateLoopGuard();
+            guard.ClearCompleted(currentVersion);
+
+            string? updatedTo = SelfUpdateService.GetUpdatedToArgument(Environment.GetCommandLineArgs());
+            if (!string.IsNullOrWhiteSpace(updatedTo) && AppVersion.IsNewer(updatedTo, currentVersion))
+            {
+                guard.MarkFailed(currentVersion, updatedTo);
+                _updateBlockedReason =
+                    $"The update to {AppVersion.NormalizeTag(updatedTo)} did not finish (this is still v{currentVersion}). ";
+            }
+        }
+        catch
+        {
+            // Never let update bookkeeping stop the app from opening.
+        }
+    }
+
     private async Task CheckForAppUpdateAsync(string currentVersion)
     {
         var (available, latestTag, url, exeUrl) = await _addonSync.CheckAppUpdateAsync(currentVersion);
-        if (!available) return;
+        if (!available)
+        {
+            if (!string.IsNullOrEmpty(_updateBlockedReason))
+            {
+                SetStatus(_updateBlockedReason.Trim());
+            }
+            return;
+        }
 
         _updateDownloadUrl = url;
         _updateExeUrl = exeUrl;
         _updateLatestTag = latestTag;
 
+        bool blocked = false;
+        try
+        {
+            blocked = !SelfUpdateService.CreateLoopGuard().CanAutoUpdate(currentVersion, latestTag, out _);
+        }
+        catch { }
+
+        if (blocked)
+        {
+            ShowUpdateBlocked(latestTag);
+            return;
+        }
+
         if (_settings.AutoUpdateOnStartup && SelfUpdateService.CanSelfUpdate() && !string.IsNullOrWhiteSpace(exeUrl))
         {
             UpdateBannerText.Text = $"Updating AirronExile to {latestTag}... downloading...";
             UpdateBanner.Visibility = Visibility.Visible;
-            bool restarted = await ApplySelfUpdateAsync();
+            bool restarted = await ApplySelfUpdateAsync(currentVersion, automatic: true);
             if (restarted) return;
         }
 
@@ -322,7 +372,18 @@ public partial class MainWindow : Window
         UpdateBanner.Visibility = Visibility.Visible;
     }
 
-    private async Task<bool> ApplySelfUpdateAsync()
+    private void ShowUpdateBlocked(string latestTag)
+    {
+        string reason = string.IsNullOrEmpty(_updateBlockedReason)
+            ? $"AirronExile already tried to update to {latestTag} and it did not take. "
+            : _updateBlockedReason;
+        string msg = $"{reason}Automatic updating is paused so it cannot restart over and over. Click Update Now to retry, or download {latestTag} from {SelfUpdateService.ReleasesPageUrl}";
+        UpdateBannerText.Text = msg;
+        UpdateBanner.Visibility = Visibility.Visible;
+        SetStatus(msg);
+    }
+
+    private async Task<bool> ApplySelfUpdateAsync(string currentVersion = "", bool automatic = false)
     {
         if (_selfUpdateRunning) return false;
         _selfUpdateRunning = true;
@@ -337,6 +398,14 @@ public partial class MainWindow : Window
             SetStatus(message);
             if (launched)
             {
+                try
+                {
+                    // Count the attempt before restarting so a failed replacement is remembered next launch.
+                    SelfUpdateService.CreateLoopGuard().RecordAttempt(
+                        string.IsNullOrEmpty(currentVersion) ? SelfUpdateService.GetCurrentVersion() : currentVersion,
+                        _updateLatestTag);
+                }
+                catch { }
                 _isRealExit = true;
                 System.Windows.Application.Current.Shutdown();
                 return true;
@@ -575,7 +644,8 @@ public partial class MainWindow : Window
     {
         if (SelfUpdateService.CanSelfUpdate() && !string.IsNullOrWhiteSpace(_updateExeUrl))
         {
-            await ApplySelfUpdateAsync();
+            // A manual retry is allowed, but it is still counted by the loop guard.
+            await ApplySelfUpdateAsync(automatic: false);
             return;
         }
         GameLauncherService.OpenUrl(_updateDownloadUrl);

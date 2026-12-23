@@ -71,12 +71,7 @@ public sealed class AddonSyncService
                 }
             }
 
-            string cleanLatest = tag.TrimStart('v', 'V');
-            string cleanCurrent = currentVersion.TrimStart('v', 'V');
-
-            if (Version.TryParse(cleanLatest, out var latestVer) &&
-                Version.TryParse(cleanCurrent, out var curVer) &&
-                latestVer > curVer)
+            if (AppVersion.IsNewer(tag, currentVersion))
             {
                 return (true, tag, htmlUrl, exeUrl);
             }

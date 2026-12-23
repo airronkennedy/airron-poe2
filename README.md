@@ -35,6 +35,17 @@ You can turn this off with the "Auto-Update App on Startup" checkbox in the Mods
 
 Versions before v1.2.2 do not have the self-updater, so you need to download AirronExile.exe one last time to get v1.2.2.
 
+## Update Loop Fix (v1.3.1)
+
+v1.3.0 was built with its AssemblyVersion and FileVersion left at 1.2.2.0. The app read that number, so v1.3.0 thought it was still v1.2.2, saw v1.3.0 on GitHub, updated itself to v1.3.0, and did the same thing again on every restart.
+
+- The app now reads its version from the informational version, which follows the release version, and all version fields are bumped together. The release workflow fails if the built AirronExile.exe is stamped with a different version than the release.
+- Version checks strip a leading "v" and treat 1.3, 1.3.0, and 1.3.1.0 correctly.
+- A saved attempt log (%LOCALAPPDATA%\AirronExile\update-state.json) allows at most 2 automatic update attempts for the same release within 24 hours. The updater also relaunches with "--updated-to <tag>", so if the app comes back still older than that tag, automatic updating pauses and the banner shows a download link instead of restarting again.
+- The update helper waits for AirronExile to exit and for the exe to unlock, keeps the old exe as a backup until the new one is in place and hash-checked, relaunches at most once, logs to %TEMP%\AirronExile-update.log, and always deletes itself.
+
+If you are stuck in the v1.3.0 loop: end every AirronExile.exe in Task Manager, then replace your AirronExile.exe with the v1.3.1 download from the Releases page.
+
 ## In-Game Trade2 Check (v1.3.0)
 
 The price overlay can now check live Trade2 listings in the background, without opening a browser tab and without taking focus away from Path of Exile 2.

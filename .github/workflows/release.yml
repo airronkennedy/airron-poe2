@@ -37,6 +37,17 @@ jobs:
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
           Write-Host "AirronExile version: $version (tag: $tag)"
 
+          # The running app reads its version from the assembly/informational version, so every
+          # version field must match <Version>. v1.3.0 shipped with AssemblyVersion 1.2.2.0 and
+          # updated itself forever.
+          $pg = $csproj.Project.PropertyGroup
+          foreach ($field in @('AssemblyVersion', 'FileVersion')) {
+            $value = $pg.$field | Where-Object { $_ } | Select-Object -First 1
+            if ($value -and $value -ne "$version.0" -and $value -ne $version) {
+              throw "$field ($value) does not match <Version> ($version). Update all version fields together."
+            }
+          }
+
       - name: Publish self-contained AirronExile.exe
         shell: pwsh
         run: |
@@ -55,6 +66,21 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 "publish/AirronExile.exe").Hash.ToLowerInvariant()
           "$hash  AirronExile.exe" | Set-Content -Encoding ascii "publish/AirronExile.exe.sha256"
           Write-Host "Built AirronExile.exe sha256=$hash"
+
+      - name: Verify stamped exe version matches release version
+        shell: pwsh
+        run: |
+          $version = "${{ steps.ver.outputs.version }}"
+          $vi = (Get-Item "publish/AirronExile.exe").VersionInfo
+          Write-Host "Exe FileVersion=$($vi.FileVersion) ProductVersion=$($vi.ProductVersion)"
+          $fileVer = ($vi.FileVersion ?? '').Trim()
+          $prodVer = (($vi.ProductVersion ?? '').Trim() -split '\+')[0]
+          if ($fileVer -ne "$version.0" -and $fileVer -ne $version) {
+            throw "AirronExile.exe FileVersion '$fileVer' does not match version '$version'."
+          }
+          if ($prodVer -ne $version) {
+            throw "AirronExile.exe ProductVersion '$prodVer' does not match version '$version'."
+          }
 
       - name: Generate default addons-latest assets
         shell: pwsh
