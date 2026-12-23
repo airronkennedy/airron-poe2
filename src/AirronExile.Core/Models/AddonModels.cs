@@ -125,6 +125,18 @@ public sealed class AppSettings
         ["neversink-poe2-filter"] = false
     };
 
+    [JsonPropertyName("autoRefreshPricesEnabled")]
+    public bool AutoRefreshPricesEnabled { get; set; } = true;
+
+    [JsonPropertyName("autoRefreshIntervalMinutes")]
+    public int AutoRefreshIntervalMinutes { get; set; } = 120;
+
+    [JsonPropertyName("autoRebuildFilterOnRefresh")]
+    public bool AutoRebuildFilterOnRefresh { get; set; } = true;
+
+    [JsonPropertyName("showSpikeAlerts")]
+    public bool ShowSpikeAlerts { get; set; } = true;
+
     [JsonPropertyName("customAddons")]
     public List<CustomAddonRecord> CustomAddons { get; set; } = new();
 }

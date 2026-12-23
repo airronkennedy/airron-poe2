@@ -6,6 +6,7 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using AirronExile.Core.Models;
 using AirronExile.Core.Services;
 using AirronExile.Services;
@@ -34,6 +35,15 @@ public partial class MainWindow : Window
     private string _updateExeUrl = string.Empty;
     private string _updateLatestTag = string.Empty;
     private bool _selfUpdateRunning;
+
+    // Background economy auto-refresh
+    private readonly ToastNotificationWindow _toastWindow = new();
+    private readonly SemaphoreSlim _economyRefreshGate = new(1, 1);
+    private DispatcherTimer? _autoRefreshTimer;
+    private DateTimeOffset? _lastRefreshAt;
+    private DateTimeOffset? _nextRefreshAt;
+    private bool _suppressAutoRefreshUi = true;
+    private bool _isShuttingDown;
 
     public MainWindow()
     {
@@ -74,6 +84,224 @@ public partial class MainWindow : Window
             CheckForAppUpdateAsync(ver),
             SyncManifestAsync()
         );
+
+        // Startup already fetched prices; schedule the first background tick one interval from now.
+        StartAutoRefreshScheduler();
+    }
+
+    private void StartAutoRefreshScheduler()
+    {
+        _settings.AutoRefreshIntervalMinutes = EconomyRefreshEvaluator.ClampIntervalMinutes(_settings.AutoRefreshIntervalMinutes);
+        var now = DateTimeOffset.Now;
+        _lastRefreshAt ??= now;
+        _nextRefreshAt = EconomyRefreshEvaluator.NextRefreshDue(now, _settings.AutoRefreshIntervalMinutes);
+
+        _autoRefreshTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _autoRefreshTimer.Tick -= AutoRefreshTimer_Tick;
+        _autoRefreshTimer.Tick += AutoRefreshTimer_Tick;
+        _autoRefreshTimer.Start();
+        UpdateAutoRefreshStatusText();
+    }
+
+    private async void AutoRefreshTimer_Tick(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (_isShuttingDown) return;
+            if (!_settings.AutoRefreshPricesEnabled)
+            {
+                UpdateAutoRefreshStatusText();
+                return;
+            }
+
+            var now = DateTimeOffset.Now;
+            if (_nextRefreshAt.HasValue && now < _nextRefreshAt.Value)
+            {
+                UpdateAutoRefreshStatusText();
+                return;
+            }
+
+            await RunBackgroundRefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Background refresh warning: {ex.Message}");
+        }
+    }
+
+    private async Task RunBackgroundRefreshAsync()
+    {
+        // Skip this tick if a manual sync or another refresh is still running.
+        if (!await _economyRefreshGate.WaitAsync(0))
+        {
+            return;
+        }
+
+        try
+        {
+            string league = _settings.SelectedLeague;
+            EconomySnapshot previous = _economy;
+            EconomySnapshot fetched;
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+                fetched = await _economyClient.FetchEconomyAsync(league, cts.Token);
+            }
+            catch (Exception ex)
+            {
+                ScheduleNextAutoRefresh();
+                SetStatus($"Background price refresh failed ({ex.Message}). Keeping current prices; will retry next interval.");
+                return;
+            }
+
+            if (_isShuttingDown) return;
+
+            // The client returns a built-in fallback snapshot when the network is down or rate limited.
+            if (fetched is null || fetched.IsFallback || fetched.Items.Count == 0)
+            {
+                ScheduleNextAutoRefresh();
+                SetStatus("Background price refresh could not reach live prices. Keeping current prices; will retry next interval.");
+                return;
+            }
+
+            // League changed while fetching: drop this result.
+            if (!string.Equals(league, _settings.SelectedLeague, StringComparison.OrdinalIgnoreCase))
+            {
+                ScheduleNextAutoRefresh();
+                return;
+            }
+
+            _economy = fetched;
+            GameLauncherService.SaveCachedEconomy(_economy);
+            RefreshEconomyViews();
+            _lastRefreshAt = DateTimeOffset.Now;
+            ScheduleNextAutoRefresh();
+
+            var spikes = EconomyRefreshEvaluator.DetectPriceMoves(previous, fetched);
+            bool filterChanged = TryAutoRebuildFilter();
+
+            SetStatus($"Background refresh: {_economy.Items.Count} PoE2 items | 1 Div = {_economy.DivineToExaltedRate:0.#} Ex." +
+                      (filterChanged ? " Loot filter updated; press Reload in PoE2." : string.Empty));
+
+            var spikeLines = spikes.Select(m => m.Format()).ToList();
+            if (filterChanged)
+            {
+                var lines = _settings.ShowSpikeAlerts ? spikeLines.Take(2).ToList() : new List<string>();
+                _toastWindow.ShowToast("Filter updated", "Press Reload in PoE2 (Options > Game > Item Filter)", lines);
+            }
+            else if (_settings.ShowSpikeAlerts && spikeLines.Count > 0)
+            {
+                _toastWindow.ShowToast("Price spike detected", string.Empty, spikeLines.Take(3).ToList());
+            }
+        }
+        finally
+        {
+            _economyRefreshGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds AirronExile_HighValue.filter with the current prices if it is already installed.
+    /// Writes only when the rules changed (ignoring the generated timestamp). Never creates the
+    /// file if it does not exist and never creates a missing folder.
+    /// </summary>
+    private bool TryAutoRebuildFilter()
+    {
+        try
+        {
+            if (!_settings.AutoRebuildFilterOnRefresh) return false;
+            string dir = _settings.Poe2FilterDirectory;
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return false;
+
+            string dest = Path.Combine(dir, LootFilterGenerator.DefaultFilterFileName);
+            if (!File.Exists(dest)) return false;
+
+            string existing = File.ReadAllText(dest);
+            var result = LootFilterGenerator.Generate(_economy, _settings.Strictness, _settings.Thresholds);
+            if (!EconomyRefreshEvaluator.FilterContentChanged(existing, result.FilterContent)) return false;
+
+            if (!EconomyRefreshEvaluator.TryWriteFileAtomic(dest, result.FilterContent, out string error))
+            {
+                SetStatus($"Could not update loot filter: {error}");
+                return false;
+            }
+
+            FilterStatusHintText.Text = "Loot filter updated from background price refresh. In PoE2: Options -> Game -> Item Filter -> select AirronExile_HighValue and click Reload.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not update loot filter: {ex.Message}");
+            return false;
+        }
+    }
+
+    private void ScheduleNextAutoRefresh()
+    {
+        _nextRefreshAt = EconomyRefreshEvaluator.NextRefreshDue(DateTimeOffset.Now, _settings.AutoRefreshIntervalMinutes);
+        UpdateAutoRefreshStatusText();
+    }
+
+    private void UpdateAutoRefreshStatusText()
+    {
+        if (AutoRefreshStatusText is null) return;
+        string last = _lastRefreshAt.HasValue ? _lastRefreshAt.Value.LocalDateTime.ToString("h:mm tt", CultureInfo.InvariantCulture) : "not yet";
+        string next;
+        if (!_settings.AutoRefreshPricesEnabled) next = "off";
+        else if (_nextRefreshAt.HasValue) next = _nextRefreshAt.Value.LocalDateTime.ToString("h:mm tt", CultureInfo.InvariantCulture);
+        else next = "pending";
+        AutoRefreshStatusText.Text = $"Last refresh: {last}  |  Next refresh: {next}  |  Every {EconomyRefreshEvaluator.FormatIntervalLabel(_settings.AutoRefreshIntervalMinutes)}";
+    }
+
+    private void ApplyAutoRefreshSettingsToUi()
+    {
+        _suppressAutoRefreshUi = true;
+        try
+        {
+            _settings.AutoRefreshIntervalMinutes = EconomyRefreshEvaluator.ClampIntervalMinutes(_settings.AutoRefreshIntervalMinutes);
+            AutoRefreshPricesCheckBox.IsChecked = _settings.AutoRefreshPricesEnabled;
+            AutoRebuildFilterCheckBox.IsChecked = _settings.AutoRebuildFilterOnRefresh;
+            ShowSpikeAlertsCheckBox.IsChecked = _settings.ShowSpikeAlerts;
+            foreach (ComboBoxItem item in AutoRefreshIntervalComboBox.Items)
+            {
+                if (int.TryParse(item.Tag?.ToString(), out int tag) && tag == _settings.AutoRefreshIntervalMinutes)
+                {
+                    AutoRefreshIntervalComboBox.SelectedItem = item;
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            _suppressAutoRefreshUi = false;
+        }
+    }
+
+    private void AutoRefreshSettingChanged_Click(object sender, RoutedEventArgs e)
+    {
+        if (_suppressAutoRefreshUi) return;
+        _settings.AutoRefreshPricesEnabled = AutoRefreshPricesCheckBox.IsChecked == true;
+        _settings.AutoRebuildFilterOnRefresh = AutoRebuildFilterCheckBox.IsChecked == true;
+        _settings.ShowSpikeAlerts = ShowSpikeAlertsCheckBox.IsChecked == true;
+        GameLauncherService.SaveSettings(_settings);
+        UpdateAutoRefreshStatusText();
+    }
+
+    private void AutoRefreshIntervalComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressAutoRefreshUi) return;
+        if (AutoRefreshIntervalComboBox.SelectedItem is ComboBoxItem item &&
+            int.TryParse(item.Tag?.ToString(), out int minutes))
+        {
+            _settings.AutoRefreshIntervalMinutes = EconomyRefreshEvaluator.ClampIntervalMinutes(minutes);
+            GameLauncherService.SaveSettings(_settings);
+            _nextRefreshAt = EconomyRefreshEvaluator.NextRefreshDue(_lastRefreshAt ?? DateTimeOffset.Now, _settings.AutoRefreshIntervalMinutes);
+            if (_nextRefreshAt < DateTimeOffset.Now)
+            {
+                _nextRefreshAt = DateTimeOffset.Now.AddSeconds(30);
+            }
+            UpdateAutoRefreshStatusText();
+        }
     }
 
     private void ApplySettingsToUi()
@@ -95,6 +323,7 @@ public partial class MainWindow : Window
         SelectComboBoxByText(HotkeyModifierComboBox, _settings.HotkeyModifiers);
         SelectComboBoxByText(HotkeyKeyComboBox, _settings.HotkeyKey);
         SelectAutoHideComboBox(_settings.OverlayAutoHideSeconds);
+        ApplyAutoRefreshSettingsToUi();
 
         AddonFilterCheckBox.IsChecked = _settings.EnabledAddons.GetValueOrDefault("airronexile-highvalue-filter", true);
         AddonOverlayCheckBox.IsChecked = _settings.EnabledAddons.GetValueOrDefault("airronexile-price-overlay", true);
@@ -137,15 +366,28 @@ public partial class MainWindow : Window
     private void ExitApplication()
     {
         _isRealExit = true;
+        StopAutoRefresh();
         _hotkeyService.Dispose();
         _overlayWindow.Close();
         _legendBarWindow.Close();
+        _toastWindow.Close();
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
         }
         Close();
+    }
+
+    private void StopAutoRefresh()
+    {
+        _isShuttingDown = true;
+        if (_autoRefreshTimer != null)
+        {
+            _autoRefreshTimer.Stop();
+            _autoRefreshTimer.Tick -= AutoRefreshTimer_Tick;
+        }
+        _toastWindow.Dismiss();
     }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -163,9 +405,11 @@ public partial class MainWindow : Window
             return;
         }
 
+        StopAutoRefresh();
         _hotkeyService.Dispose();
         _overlayWindow.Close();
         _legendBarWindow.Close();
+        _toastWindow.Close();
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
@@ -219,11 +463,14 @@ public partial class MainWindow : Window
     {
         RefreshPricesButton.IsEnabled = false;
         SetStatus($"Syncing live PoE2 economy (poe.ninja + poe2scout uniques) for {_settings.SelectedLeague}...");
+        await _economyRefreshGate.WaitAsync();
         try
         {
             _economy = await _economyClient.FetchEconomyAsync(_settings.SelectedLeague);
             GameLauncherService.SaveCachedEconomy(_economy);
             RefreshEconomyViews();
+            _lastRefreshAt = DateTimeOffset.Now;
+            if (_autoRefreshTimer != null) ScheduleNextAutoRefresh();
             SetStatus($"Synced {_economy.Items.Count} PoE2 items ({_economy.LiveUniqueCount} live uniques) | 1 Div = {_economy.DivineToExaltedRate:0.#} Ex.");
         }
         catch (Exception ex)
@@ -232,6 +479,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _economyRefreshGate.Release();
             RefreshPricesButton.IsEnabled = true;
         }
     }

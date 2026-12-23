@@ -1,0 +1,47 @@
+<Window x:Class="AirronExile.ToastNotificationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Focusable="False"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight">
+    <Border Background="#F4121620"
+            BorderBrush="#D4A446"
+            BorderThickness="1.5"
+            CornerRadius="9"
+            Padding="14,10"
+            Margin="8"
+            MinWidth="300"
+            MaxWidth="420"
+            Cursor="Hand"
+            MouseLeftButtonUp="Toast_MouseLeftButtonUp"
+            ToolTip="Click to dismiss">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="3" Opacity="0.65"/>
+        </Border.Effect>
+        <StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="ToastHeaderText" Text="AirronExile" Foreground="#F5D380" FontSize="13" FontWeight="Bold" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="AirronExile" Foreground="#6E7C94" FontSize="9.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"/>
+            </Grid>
+            <TextBlock x:Name="ToastBodyText" Text="" Foreground="#F0F4FA" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0"/>
+            <ItemsControl x:Name="ToastLinesList" Margin="0,4,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" Foreground="#9FE3C0" FontSize="11.5" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="Click to dismiss" Foreground="#6E7C94" FontSize="9.5" Margin="0,6,0,0"/>
+        </StackPanel>
+    </Border>
+</Window>

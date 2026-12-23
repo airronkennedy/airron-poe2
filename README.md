@@ -20,6 +20,14 @@ AirronExile is built to stay strictly within Grinding Gear Games' rules:
    - Open **Options -> Game -> Item Filter**, pick `AirronExile_HighValue`, and click **Reload**.
 4. Hover any item in-game and press **`Ctrl+C`** (recommended, zero key conflict) or **`Ctrl+D`** to view its live price, click **Copy ~b/o ...** for fast selling, or open Trade2 search.
 
+## What's New in v1.4.0
+
+- **Background Price Auto-Refresh:** AirronExile refreshes live PoE2 prices in the background on a timer (30m, 1h, 2h default, 3h, or 6h). If the price sites are down or rate limited, it keeps your current prices and tries again next interval.
+- **Automatic Loot Filter Rebuild:** When auto-rebuild is on and AirronExile_HighValue.filter is already installed, the filter is rebuilt with the new prices. It is only rewritten when the rules actually changed (the generated timestamp line is ignored), and it is written safely through a temp file.
+- **Quiet Reload Nudge:** When the filter rules changed, a small non-activating notice appears in the bottom-right corner above the taskbar: "Filter updated - Press Reload in PoE2 (Options > Game > Item Filter)". It never takes focus from PoE2 and closes on its own after about 7 seconds, or when you click it. AirronExile never presses Reload for you.
+- **Price Spike Alerts:** The notice lists the top movers when an item worth tracking moves by at least 25% and at least 10 Exalted, or the Divine to Exalted rate moves by at least 15%. Nothing pops up when nothing meaningful changed.
+- **New controls** on the High-Value Loot Filter tab: "Auto-refresh prices in background", the interval dropdown, "Auto-rebuild filter & nudge to reload", "Show price spike alerts", and a "Last refresh / Next refresh" status line.
+
 ## What's New in v1.1.0
 
 - **Fixed PoE2 Focus / Minimize Issue:** Overlay now uses `ShowActivated="False"`, `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, `ShowWindow(SW_SHOWNOACTIVATE)`, and `WM_MOUSEACTIVATE -> MA_NOACTIVATE` so it never steals focus or minimizes PoE2.

@@ -78,7 +78,7 @@ public sealed class Poe2FilterSyntaxValidatorTests
             {
                 Assert.DoesNotContain(bad, result.FilterContent);
             }
-            Assert.Contains("v1.3.2", result.FilterContent);
+            Assert.Contains("v1.4.0", result.FilterContent);
         }
     }
 
