@@ -133,9 +133,10 @@ public sealed class LootFilterGeneratorTests
 
         int t1Idx = result.FilterContent.IndexOf("# [SECTION 2] TIER 1: 5+ DIV", StringComparison.Ordinal);
         int t2Idx = result.FilterContent.IndexOf("# [SECTION 3] TIER 2: 1-5 DIV", StringComparison.Ordinal);
-        Assert.Contains("Precursor Tablet", result.FilterContent[t1Idx..t2Idx]);
+        // poe2scout's "Precursor Tablet" labels are written as the real in-game tablet base names
+        Assert.Contains("Irradiated Tablet", result.FilterContent[t1Idx..t2Idx]);
         Assert.Contains("Rarity Unique", result.FilterContent[t1Idx..t2Idx]);
-        Assert.Contains("Delirium Precursor Tablet", result.FilterContent);
+        Assert.DoesNotContain("Precursor Tablet", result.FilterContent);
         Assert.Contains("Delirium Tablet", result.FilterContent);
     }
 }

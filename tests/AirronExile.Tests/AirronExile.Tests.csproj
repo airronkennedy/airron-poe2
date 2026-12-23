@@ -18,4 +18,8 @@
     <ProjectReference Include="..\..\src\AirronExile.Core\AirronExile.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="poe2-known-basetypes.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

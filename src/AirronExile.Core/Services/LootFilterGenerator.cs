@@ -55,6 +55,69 @@ public static class LootFilterGenerator
         "Wands", "Sceptres", "Foci", "Quivers", "Talismans"
     ];
 
+    // PoE2 refuses to load the WHOLE filter when a `BaseType ==` value does not exactly match a
+    // current base type ("Unable to parse parameter for BaseType rule: No base types found exactly
+    // matching ..."). poe2scout still reports pre-1.0 base names for some uniques and tablets, so
+    // every base name is normalized to its current in-game name (or dropped) before it is written.
+    private static readonly Dictionary<string, string> BaseTypeRenames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Renamed in PoE2 1.0 (old name -> current name)
+        ["Armoured Cap"] = "Plumed Cap",
+        ["Armoured Vest"] = "Adorned Coat",
+        ["Plated Raiment"] = "Scholar's Raiment",
+        ["Wyrm Quarterstaff"] = "Aeonic Quarterstaff",
+        ["Steeltoe Boots"] = "Studded Boots",
+        ["Verisium Cuffs"] = "Kalguuran Cuffs",
+
+        // poe2scout tablet labels -> in-game tablet base names
+        ["Precursor Tablet"] = "Irradiated Tablet",
+        ["Abyss Precursor Tablet"] = "Abyss Tablet",
+        ["Breach Precursor Tablet"] = "Breach Tablet",
+        ["Delirium Precursor Tablet"] = "Delirium Tablet",
+        ["Expedition Precursor Tablet"] = "Expedition Tablet",
+        ["Irradiated Precursor Tablet"] = "Irradiated Tablet",
+        ["Overseer Precursor Tablet"] = "Overseer Tablet",
+        ["Ritual Precursor Tablet"] = "Ritual Tablet",
+        ["Temple Precursor Tablet"] = "Temple Tablet"
+    };
+
+    // Names that are not real PoE2 base types (item class names, removed items).
+    private static readonly HashSet<string> InvalidBaseTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Tablet", // item class, not a base type
+        // The four Chaotic Ritual omens were removed in PoE2 1.0
+        "Omen of Chaotic Effectiveness",
+        "Omen of Chaotic Monsters",
+        "Omen of Chaotic Quantity",
+        "Omen of Chaotic Rarity"
+    };
+
+    /// <summary>
+    /// Returns the current in-game base type name for a price-feed name, or null when the name
+    /// is not a valid PoE2 base type and must not be written to a `BaseType ==` rule.
+    /// </summary>
+    public static string? NormalizeBaseType(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        string n = name.Trim();
+        if (BaseTypeRenames.TryGetValue(n, out var renamed)) n = renamed;
+        if (InvalidBaseTypes.Contains(n)) return null;
+        if (n.Contains('"') || n.Any(char.IsControl)) return null;
+        return n;
+    }
+
+    private static List<string> NormalizeBaseTypes(IEnumerable<string> names)
+    {
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in names)
+        {
+            string? n = NormalizeBaseType(raw);
+            if (n != null && seen.Add(n)) result.Add(n);
+        }
+        return result;
+    }
+
     public static FilterBuildResult Generate(
         EconomySnapshot snapshot,
         FilterStrictness strictness,
@@ -100,8 +163,9 @@ public static class LootFilterGenerator
         var uniqueBaseMax = new Dictionary<string, (double MaxDiv, double MaxEx, bool AnyChanceable)>(StringComparer.OrdinalIgnoreCase);
         foreach (var u in snapshot.Items.Where(i => i.IsUnique && !string.IsNullOrWhiteSpace(i.BaseType)))
         {
-            string bt = u.BaseType.Trim();
-            if (bt.Contains('"')) continue;
+            string? normalizedBt = NormalizeBaseType(u.BaseType);
+            if (normalizedBt == null) continue;
+            string bt = normalizedBt;
 
             if (!uniqueBaseMax.TryGetValue(bt, out var cur))
             {
@@ -148,9 +212,20 @@ public static class LootFilterGenerator
                 t6UniqueBases.Add(bt);
         }
 
+        // Drop/rename any base names PoE2 no longer recognizes (one bad name fails the whole filter)
+        t1Exchange = NormalizeBaseTypes(t1Exchange);
+        t2Exchange = NormalizeBaseTypes(t2Exchange);
+        t3Exchange = NormalizeBaseTypes(t3Exchange);
+        t4Exchange = NormalizeBaseTypes(t4Exchange);
+        t5Exchange = NormalizeBaseTypes(t5Exchange);
+        t6Exchange = NormalizeBaseTypes(t6Exchange);
+        var normalizedChancing = NormalizeBaseTypes(chancingBases);
+        chancingBases.Clear();
+        foreach (var cb in normalizedChancing) chancingBases.Add(cb);
+
         // Header comment (zero emojis, clean ASCII)
         sb.AppendLine("# ============================================================================");
-        sb.AppendLine("# AirronExile v1.3.0 - 7-Tier Price-Bracket Loot Filter for Path of Exile 2");
+        sb.AppendLine("# AirronExile v1.3.2 - 7-Tier Price-Bracket Loot Filter for Path of Exile 2");
         sb.AppendLine($"# League:      {snapshot.League}");
         sb.AppendLine($"# Strictness:  {strictness}");
         sb.AppendLine($"# Economy:     {snapshot.Source} (1 Divine = {snapshot.DivineToExaltedRate:0.#} Exalted)");
@@ -649,7 +724,8 @@ public static class LootFilterGenerator
         if (names.Count == 0) return;
 
         const int chunkSize = 25;
-        var distinct = names.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        var distinct = NormalizeBaseTypes(names).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        if (distinct.Count == 0) return;
 
         for (int i = 0; i < distinct.Count; i += chunkSize)
         {

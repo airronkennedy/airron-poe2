@@ -39,6 +39,7 @@ public sealed class PoeNinjaEconomyClient
 
     // poe2scout labels unique tablet bases "X Precursor Tablet"; NeverSink's PoE2 filter
     // uses the in-game base names "X Tablet". Emit both so unique tablets match either way.
+    // LootFilterGenerator maps any remaining "X Precursor Tablet" labels to "X Tablet" before writing.
     private static readonly Dictionary<string, string> TabletBaseAliases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Abyss Precursor Tablet"] = "Abyss Tablet",
@@ -282,7 +283,19 @@ public sealed class PoeNinjaEconomyClient
                     string name = el.TryGetProperty("Name", out var nP) ? nP.GetString() ?? "" : "";
                     if (string.IsNullOrWhiteSpace(name)) continue;
 
-                    string baseType = el.TryGetProperty("Type", out var tP) ? tP.GetString() ?? "" : "";
+                    // ItemMetadata.base_type is the unique's real base; "Type" can be stale after base renames
+                    // (e.g. Runeseeker's Call: Type "Runic Fork", base_type "Runemastered Runic Fork").
+                    string baseType = "";
+                    if (el.TryGetProperty("ItemMetadata", out var metaFirst) &&
+                        metaFirst.ValueKind == JsonValueKind.Object &&
+                        metaFirst.TryGetProperty("base_type", out var btFirst))
+                    {
+                        baseType = btFirst.GetString() ?? "";
+                    }
+                    if (string.IsNullOrWhiteSpace(baseType))
+                    {
+                        baseType = el.TryGetProperty("Type", out var tP) ? tP.GetString() ?? "" : "";
+                    }
                     if (string.IsNullOrWhiteSpace(baseType) &&
                         el.TryGetProperty("ItemMetadata", out var meta) &&
                         meta.ValueKind == JsonValueKind.Object &&
