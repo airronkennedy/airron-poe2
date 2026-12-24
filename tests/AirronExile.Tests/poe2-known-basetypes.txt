@@ -130,6 +130,7 @@ Baroque Targe
 Barricade Tower Shield
 Barrier Quarterstaff
 Bastard Sword
+Bat Idol
 Beaded Circlet
 Bear Idol
 Belted Coat
@@ -145,6 +146,7 @@ Blacksteel Tower Shield
 Bladed Shoes
 Blazing Flux
 Blazon Crest Shield
+Bloodbound Essence
 Bloodletting Dagger
 Bloodstone Amulet
 Bloodvial of Eldra
@@ -370,6 +372,7 @@ Essence of the Body
 Essence of the Breach
 Essence of the Infinite
 Essence of the Mind
+Essence of the Sanguar
 Estazunti's Soul Core of Convalescence
 Eternal Gold
 Eternal March
