@@ -112,7 +112,7 @@ public sealed class AddonSyncService
                 Id = "airronexile-highvalue-filter",
                 Name = "AirronExile 7-Tier Price-Bracket Loot Filter",
                 Description = "Deep live-economy PoE2 .filter powered by poe.ninja + poe2scout (500+ live uniques, currencies, omens, runes, soul cores, tiered rares, uncut gems, chancing & iLvl 82+ crafting bases).",
-                Version = "1.4.0",
+                Version = "1.4.1",
                 Kind = "builtin",
                 FileName = LootFilterGenerator.DefaultFilterFileName,
                 DownloadUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/addons-latest/{LootFilterGenerator.DefaultFilterFileName}",

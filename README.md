@@ -20,6 +20,10 @@ AirronExile is built to stay strictly within Grinding Gear Games' rules:
    - Open **Options -> Game -> Item Filter**, pick `AirronExile_HighValue`, and click **Reload**.
 4. Hover any item in-game and press **`Ctrl+C`** (recommended, zero key conflict) or **`Ctrl+D`** to view its live price, click **Copy ~b/o ...** for fast selling, or open Trade2 search.
 
+## What's New in v1.4.1
+
+- **All Waystones Marked:** Every Waystone is now shown on all four strictness levels. T15+ stays Cyan, T11-14 stays Purple and now also gets a Purple beam. T6-10 Waystones get a blue label, blue border, Blue Square minimap icon, Blue beam, and a soft sound. T1-5 Waystones get a white label, white border, White Square minimap icon, White beam, and a soft sound. Unique Waystones below T15 are always shown with unique styling, even on Uber Strict.
+
 ## What's New in v1.4.0
 
 - **Background Price Auto-Refresh:** AirronExile refreshes live PoE2 prices in the background on a timer (30m, 1h, 2h default, 3h, or 6h). If the price sites are down or rate limited, it keeps your current prices and tries again next interval.

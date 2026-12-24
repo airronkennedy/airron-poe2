@@ -225,7 +225,7 @@ public static class LootFilterGenerator
 
         // Header comment (zero emojis, clean ASCII)
         sb.AppendLine("# ============================================================================");
-        sb.AppendLine("# AirronExile v1.4.0 - 7-Tier Price-Bracket Loot Filter for Path of Exile 2");
+        sb.AppendLine("# AirronExile v1.4.1 - 7-Tier Price-Bracket Loot Filter for Path of Exile 2");
         sb.AppendLine($"# League:      {snapshot.League}");
         sb.AppendLine($"# Strictness:  {strictness}");
         sb.AppendLine($"# Economy:     {snapshot.Source} (1 Divine = {snapshot.DivineToExaltedRate:0.#} Exalted)");
@@ -502,6 +502,19 @@ public static class LootFilterGenerator
             "PlayEffect Purple Temp",
             "MinimapIcon 2 Purple Square");
 
+        // Unique Waystones below T15: always shown with unique styling on every strictness,
+        // placed before the unlisted-unique catch-all (which hides on Uber Strict) and before the lower Waystone rules.
+        AppendBlock(sb, ref blockCount, "Show",
+            "Rarity Unique",
+            "Class == \"Waystones\"",
+            "SetFontSize 35",
+            "SetTextColor 255 185 110 255",
+            "SetBorderColor 195 105 30 255",
+            "SetBackgroundColor 52 24 8 235",
+            "PlayAlertSound 3 180",
+            "PlayEffect Orange Temp",
+            "MinimapIcon 2 Brown Star");
+
         // Catch-all for any unlisted Uniques (so you never miss a newly added unique!)
         string lowUniqueAction = strictness == FilterStrictness.UberStrict ? "Hide" : "Show";
         AppendBlock(sb, ref blockCount, lowUniqueAction,
@@ -544,6 +557,7 @@ public static class LootFilterGenerator
             "SetBorderColor 185 110 255 255",
             "SetBackgroundColor 42 16 66 240",
             "PlayAlertSound 3 160",
+            "PlayEffect Purple Temp",
             "MinimapIcon 2 Purple Square");
 
         // Standard Jewels -> Tier 6
@@ -569,22 +583,28 @@ public static class LootFilterGenerator
         // SECTION 8: TIER 7 - SALVAGE / BULK (<1 EX) & PROGRESSIVE STRICTNESS HIDING
         sb.AppendLine("# [SECTION 8] TIER 7: SALVAGE / BULK (<1 EX) & Strictness Rules");
 
-        // Lower Waystones (T6-10 shown on Regular/Semi-Strict, hidden on Strict/Uber)
-        string midWaystoneAction = strictness >= FilterStrictness.Strict ? "Hide" : "Show";
-        AppendBlock(sb, ref blockCount, midWaystoneAction,
+        // Waystones T6-10: always shown and marked on every strictness level
+        AppendBlock(sb, ref blockCount, "Show",
             "Class == \"Waystones\"",
             "WaystoneTier >= 6",
-            "SetFontSize 31",
-            "SetTextColor 200 210 225 235",
-            "SetBorderColor 120 135 160 210",
-            "SetBackgroundColor 24 28 38 220");
+            "SetFontSize 33",
+            "SetTextColor 175 210 255 255",
+            "SetBorderColor 80 150 255 255",
+            "SetBackgroundColor 14 26 48 235",
+            "PlayAlertSound 4 200",
+            "PlayEffect Blue Temp",
+            "MinimapIcon 2 Blue Square");
 
-        string lowWaystoneAction = strictness >= FilterStrictness.SemiStrict ? "Hide" : "Show";
-        AppendBlock(sb, ref blockCount, lowWaystoneAction,
+        // Waystones T1-5 (and any Waystone): always shown and marked on every strictness level
+        AppendBlock(sb, ref blockCount, "Show",
             "Class == \"Waystones\"",
-            "SetFontSize 28",
-            "SetTextColor 180 190 205 215",
-            "SetBackgroundColor 20 24 32 200");
+            "SetFontSize 32",
+            "SetTextColor 235 240 250 255",
+            "SetBorderColor 215 225 240 255",
+            "SetBackgroundColor 22 26 36 235",
+            "PlayAlertSound 4 150",
+            "PlayEffect White Temp",
+            "MinimapIcon 2 White Square");
 
         // Lower Skill & Support Gems
         string lowGemAction = strictness >= FilterStrictness.Strict ? "Hide" : "Show";

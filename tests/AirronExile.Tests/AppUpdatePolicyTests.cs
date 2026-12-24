@@ -93,7 +93,7 @@ public class AppUpdatePolicyTests
         Assert.True(AppVersion.TryParse(Read("FileVersion"), out var fv));
         Assert.Equal(v, av);
         Assert.Equal(v, fv);
-        Assert.Equal(new Version(1, 4, 0), v);
+        Assert.Equal(new Version(1, 4, 1), v);
     }
 }
 
